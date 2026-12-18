@@ -1,0 +1,20 @@
+[package]
+name = "mocraft-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "mocraft_app"
+path = "src/lib.rs"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"
+mocraft-core = { path = "../mocraft-core", optional = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>mocraft — Paint</title>
+    <meta name="color-scheme" content="light" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand" aria-label="mocraft">
+          <span class="brand-mark" aria-hidden="true"><span></span></span>
+          <span class="brand-name">mocraft</span>
+        </div>
+        <div class="document">
+          <label class="sr-only" for="doc-title">Document title</label>
+          <input id="doc-title" class="doc-title" value="Untitled painting" maxlength="64" spellcheck="false" />
+          <p class="doc-meta"><span id="doc-size">1280 × 800</span><span class="meta-dot" aria-hidden="true">·</span><span id="doc-state" class="doc-status">Ready</span></p>
+        </div>
+        <p class="sr-only" id="status" role="status" aria-live="polite"></p>
+      </header>
+
+      <nav class="toolbar" aria-label="Drawing tools">
+        <div class="tool-group" role="group" aria-label="Tool">
+          <button id="brush-tool" class="tool-button is-active" type="button" aria-pressed="true" title="Brush (B)">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15.5c-.8.5-1.5.3-1.8-.3-.2-.5 0-1.1.6-1.5L11.9 4l4.1 4.1-8.8 8.6c-.5.5-1.2.6-2 .5Z"/><path d="m11.9 4 1.3-1.4a1.5 1.5 0 0 1 2.2 0l1 1a1.5 1.5 0 0 1 0 2.2L15.9 8"/></svg>
+            <span>Brush</span>
+          </button>
+          <button id="eraser-tool" class="tool-button" type="button" aria-pressed="false" title="Eraser (E)">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.4 3.6a1.6 1.6 0 0 1 2.3 0l5.7 5.7a1.6 1.6 0 0 1 0 2.3l-4.7 4.7H5.2l-2.3-2.3a1.6 1.6 0 0 1 0-2.3L8.4 3.6Z"/><path d="M6.4 16.3h11"/></svg>
+            <span>Eraser</span>
+          </button>
+        </div>
+
+        <div class="tool-group swatches" role="group" aria-label="Color presets">
+          <button class="swatch" type="button" style="--swatch: #22201e" aria-label="Ink" aria-pressed="true" title="Ink"></button>
+          <button class="swatch" type="button" style="--swatch: #b4482f" aria-label="Vermilion" aria-pressed="false" title="Vermilion"></button>
+          <button class="swatch" type="button" style="--swatch: #c98b2e" aria-label="Ochre" aria-pressed="false" title="Ochre"></button>
+          <button class="swatch" type="button" style="--swatch: #3d6b62" aria-label="Pine" aria-pressed="false" title="Pine"></button>
+          <button class="swatch" type="button" style="--swatch: #355d8c" aria-label="Indigo" aria-pressed="false" title="Indigo"></button>
+          <button class="swatch" type="button" style="--swatch: #f6f2ea" aria-label="Chalk" aria-pressed="false" title="Chalk"></button>
+        </div>
+
+        <div class="tool-group custom-color">
+          <label for="color-input">Color</label>
+          <span class="color-well">
+            <input id="color-input" type="color" value="#22201e" aria-label="Custom brush color" />
+          </span>
+          <output id="color-value" for="color-input">#22201E</output>
+        </div>
+
+        <div class="tool-group range-group">
+          <label for="size-input">Size <output id="size-value" for="size-input">8 px</output></label>
+          <input id="size-input" type="range" min="1" max="64" value="8" />
+        </div>
+
+        <div class="tool-group range-group">
+          <label for="opacity-input">Opacity <output id="opacity-value" for="opacity-input">100%</output></label>
+          <input id="opacity-input" type="range" min="5" max="100" value="100" step="5" />
+        </div>
+
+        <div class="tool-group actions">
+          <button id="undo" class="action-button" type="button" disabled title="Undo (Ctrl/Cmd+Z)">Undo</button>
+          <button id="redo" class="action-button" type="button" disabled title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
+          <button id="clear" class="action-button" type="button" title="Clear the canvas">Clear</button>
+          <button id="save" class="action-button action-primary" type="button" title="Download as PNG (Ctrl/Cmd+S)">Save PNG</button>
+        </div>
+      </nav>
+
+      <main class="stage">
+        <div class="sheet">
+          <canvas id="canvas" width="1280" height="800" aria-label="Painting canvas" tabindex="0"></canvas>
+          <div id="empty-hint" class="empty-hint" aria-hidden="true">
+            <span class="hint-rule"></span>
+            <p>Your canvas is ready</p>
+            <span class="hint-sub">Drag to draw · B for brush · E for eraser</span>
+          </div>
+        </div>
+      </main>
+
+      <footer class="statusbar">
+        <span class="status-item"><span class="status-key">Tool</span><span id="tool-readout">Brush</span></span>
+        <span class="status-item"><span class="status-key">Color</span><span id="ink-readout">#22201E</span></span>
+        <span class="status-item"><span class="status-key">Size</span><span id="size-readout">8 px</span></span>
+        <span class="status-item"><span class="status-key">Opacity</span><span id="opacity-readout">100%</span></span>
+        <span class="status-item status-hint">Ctrl/Cmd+Z undo · Shift for redo · Ctrl/Cmd+S save</span>
+      </footer>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
