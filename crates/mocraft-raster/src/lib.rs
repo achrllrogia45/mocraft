@@ -7,8 +7,10 @@
 
 pub mod blend;
 pub mod brush;
+pub mod selection;
 pub mod surface;
 
 pub use blend::BlendMode;
 pub use brush::{Brush, StrokePoint, draw_stroke, stamp_dab};
+pub use selection::SelectionMask;
 pub use surface::Surface;
