@@ -76,7 +76,8 @@ fn screen_channel(s: u8, d: u8) -> u8 {
 // Straight-alpha source-over: (sRGB * a_s + dRGB * a_d * (1 - a_s)) / a_out.
 // Both inputs are scaled by their coverage before adding; the result is unpremultiplied.
 fn channel(s: u8, sa: u16, d: u8, da: u16, ia: u16, oa: u16) -> u8 {
-    let premultiplied = u32::from(s) * sa + u32::from(d) * u32::from(da) * u32::from(ia) / 255;
+    let premultiplied =
+        u32::from(s) * u32::from(sa) + u32::from(d) * u32::from(da) * u32::from(ia) / 255;
     ((premultiplied + oa as u32 / 2) / oa as u32).min(255) as u8
 }
 
