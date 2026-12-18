@@ -56,7 +56,7 @@ impl Surface {
     /// Composite `src` at `(x, y)` with an opacity multiplier clamped to `0..=1`.
     pub fn blend(&mut self, x: i32, y: i32, src: Color, mode: BlendMode, opacity: f32) {
         let Some(i) = self.index(x, y) else { return };
-        self.pixels[i] = mode.blend(self.pixels[i], src, opacity);
+        self.pixels[i] = crate::blend::blend_pixel(mode, self.pixels[i], src, opacity);
     }
 
     fn index(&self, x: i32, y: i32) -> Option<usize> {
