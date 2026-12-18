@@ -203,7 +203,7 @@ fn history_capacity_drops_only_the_oldest_edits() {
     let mut editor = new_editor();
     let id = editor.active_layer_id().unwrap();
     for i in 0..HISTORY_CAPACITY {
-        editor.rename_layer(id, &format!("Name {i}")).unwrap();
+        editor.rename_layer(id, format!("Name {i}")).unwrap();
     }
     let at_capacity = editor.document().clone();
     editor.rename_layer(id, "Overflow").unwrap();
