@@ -156,10 +156,10 @@ impl Document {
     /// Removes a layer; the last remaining layer cannot be removed.
     /// If the active layer is removed, the new top layer becomes active.
     pub fn remove_layer(&mut self, id: LayerId) -> Result<(), CoreError> {
+        let index = self.layer_index(id)?;
         if self.layers.len() == 1 {
             return Err(CoreError::LastLayer);
         }
-        let index = self.layer_index(id)?;
         self.layers.remove(index);
         if self.active == id {
             self.active = self.layers.last().map_or(id, Layer::id);
