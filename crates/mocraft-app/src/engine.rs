@@ -1,8 +1,9 @@
 //! Rust-backed drawing session: document state, per-layer pixels, and compositing.
 
+use std::collections::VecDeque;
 use std::sync::Mutex;
 
-use mocraft_core::{BlendMode, Color, Editor, Point, Size};
+use mocraft_core::{BlendMode, Color, Editor, HISTORY_CAPACITY, Point, Size};
 use mocraft_io::png_image::encode_png;
 use mocraft_raster::{Brush, StrokePoint, Surface, draw_stroke};
 use mocraft_render::{LayerPixels, compose};
@@ -23,8 +24,9 @@ pub struct EngineSession {
     editor: Editor,
     pixels: LayerPixels,
     brush: Brush,
-    /// Pixel surfaces aligned with the editor's current document snapshot.
-    history_pixels: LayerPixels,
+    /// Pixel snapshots mirroring the core undo/redo history (same capacity).
+    undo_pixels: VecDeque<LayerPixels>,
+    redo_pixels: VecDeque<LayerPixels>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
@@ -97,9 +99,10 @@ impl EngineSession {
         let id = editor.active_layer_id().expect("document has one layer");
         pixels.set(id, Surface::new(width, height));
         Self {
-            history_pixels: pixels.clone(),
             editor,
             pixels,
+            undo_pixels: VecDeque::new(),
+            redo_pixels: VecDeque::new(),
             brush: Brush {
                 radius: 4.0,
                 hardness: 1.0,
@@ -138,8 +141,7 @@ impl EngineSession {
 
     /// Editor needs a document change to record history; a rename is a no-op
     /// for rendering and keeps the pixel snapshot aligned with that change.
-    fn record_stroke(&mut self) {
-        let before = self.pixels.clone();
+    fn record_stroke(&mut self, before: LayerPixels) {
         let id = self
             .editor
             .active_layer_id()
@@ -154,7 +156,11 @@ impl EngineSession {
         self.editor
             .rename_layer(id, name)
             .expect("active layer exists");
-        self.history_pixels = before;
+        self.undo_pixels.push_back(before);
+        if self.undo_pixels.len() > HISTORY_CAPACITY {
+            self.undo_pixels.pop_front();
+        }
+        self.redo_pixels.clear();
     }
 
     pub fn apply_stroke(
@@ -171,6 +177,7 @@ impl EngineSession {
             .editor
             .active_layer_id()
             .ok_or_else(|| "no active layer".to_owned())?;
+        let before = self.pixels.clone();
         let mut surface = self
             .pixels
             .get(id)
@@ -178,16 +185,16 @@ impl EngineSession {
             .clone();
         draw_stroke(&mut surface, &brush, &points, SPACING);
         self.pixels.set(id, surface);
-        self.record_stroke();
+        self.record_stroke(before);
         Ok(self.frame())
     }
 
     /// Restores the pixel surface recorded with the document snapshot.
     pub fn undo(&mut self) -> HistoryFrame {
         let changed = self.editor.undo();
-        if changed {
-            self.pixels = self.history_pixels.clone();
-            self.history_pixels = self.editor_history();
+        if changed && let Some(previous) = self.undo_pixels.pop_back() {
+            self.redo_pixels.push_back(self.pixels.clone());
+            self.pixels = previous;
         }
         HistoryFrame {
             frame: self.frame(),
@@ -198,9 +205,12 @@ impl EngineSession {
     /// Reapplies the undone pixel surface alongside the document snapshot.
     pub fn redo(&mut self) -> HistoryFrame {
         let changed = self.editor.redo();
-        if changed {
-            self.pixels = self.history_pixels.clone();
-            self.history_pixels = self.editor_history();
+        if changed && let Some(next) = self.redo_pixels.pop_back() {
+            self.undo_pixels.push_back(self.pixels.clone());
+            if self.undo_pixels.len() > HISTORY_CAPACITY {
+                self.undo_pixels.pop_front();
+            }
+            self.pixels = next;
         }
         HistoryFrame {
             frame: self.frame(),
@@ -208,28 +218,15 @@ impl EngineSession {
         }
     }
 
-    fn editor_history(&self) -> LayerPixels {
-        let layer = self
-            .editor
-            .active_layer_id()
-            .and_then(|id| self.pixels.get(id))
-            .cloned()
-            .unwrap_or_else(|| Surface::new(self.editor.size().width, self.editor.size().height));
-        let mut pixels = LayerPixels::new();
-        if let Some(id) = self.editor.active_layer_id() {
-            pixels.set(id, layer);
-        }
-        pixels
-    }
-
     pub fn clear_active_layer(&mut self) -> Frame {
+        let before = self.pixels.clone();
         if let Some(id) = self.editor.active_layer_id()
             && let Some(surface) = self.pixels.get(id).cloned()
         {
             let mut surface = surface;
             surface.clear(Color::TRANSPARENT);
             self.pixels.set(id, surface);
-            self.record_stroke();
+            self.record_stroke(before);
         }
         self.frame()
     }
@@ -304,7 +301,7 @@ mod tests {
 
     fn brush() -> BrushInput {
         BrushInput {
-            radius: 1.0,
+            radius: 2.0,
             hardness: 1.0,
             color: [255, 255, 255, 255],
             opacity: 1.0,
