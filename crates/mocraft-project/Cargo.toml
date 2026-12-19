@@ -1,0 +1,15 @@
+[package]
+name = "mocraft-project"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mocraft-core = { path = "../mocraft-core" }
+mocraft-raster = { path = "../mocraft-raster" }
+mocraft-render = { path = "../mocraft-render" }
+mocraft-io = { path = "../mocraft-io" }
+
+[lints]
+workspace = true
