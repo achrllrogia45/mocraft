@@ -38,7 +38,15 @@ const invoke = (() => {
 })();
 let engineReady = false; // true only after new_document succeeds
 let loadingSettings = false;
+let enginePending = 0;
+let engineQueue = Promise.resolve();
 const samples = [];
+
+function enqueueEngine(task) {
+  const next = engineQueue.then(task, task);
+  engineQueue = next.catch(() => {});
+  return next;
+}
 
 function call(command, args) {
   return invoke ? invoke(command, args) : Promise.reject(new Error("no runtime"));
@@ -112,7 +120,7 @@ function setupSurface() {
   syncHistoryButtons();
 }
 
-function setTool(tool) {
+function setTool(tool, quiet = false) {
   state.tool = tool;
   for (const name of ["brush", "eraser", "select"]) {
     const active = name === tool;
@@ -122,11 +130,13 @@ function setTool(tool) {
   if (tool !== "select") setSelection(null);
   canvas.style.cursor = tool === "select" ? "cell" : "crosshair";
   el("tool-readout").textContent = tool[0].toUpperCase() + tool.slice(1);
-  announce(tool[0].toUpperCase() + tool.slice(1) + " selected");
-  persistSettings();
+  if (!quiet) {
+    announce(tool[0].toUpperCase() + tool.slice(1) + " selected");
+    persistSettings();
+  }
 }
 
-function setColor(color) {
+function setColor(color, quiet = false) {
   state.color = color;
   el("color-input").value = color;
   el("color-value").textContent = color.toUpperCase();
@@ -134,8 +144,10 @@ function setColor(color) {
   document.querySelectorAll(".swatch").forEach((swatch) => {
     swatch.setAttribute("aria-pressed", String(swatch.style.getPropertyValue("--swatch").trim() === color));
   });
-  announce("Color " + color.toUpperCase());
-  persistSettings();
+  if (!quiet) {
+    announce("Color " + color.toUpperCase());
+    persistSettings();
+  }
 }
 
 function strokeStyle() {
@@ -195,22 +207,27 @@ function hexRgba(hex) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
 }
 
-function engineStroke() {
-  const points = samples.map((p) => ({
-    x: p.x,
-    y: p.y,
-    pressure: Math.min(1, Math.max(0, Number.isFinite(p.pressure) ? p.pressure : 0.5)),
-  }));
-  const brush = {
-    radius: state.size / 2,
-    hardness: 1,
-    color: state.tool === "eraser" ? [246, 242, 233, 255] : hexRgba(state.color),
-    opacity: state.opacity / 100,
-    blend: state.tool === "eraser" ? "erase" : "normal",
+function strokePayload() {
+  return {
+    points: samples.map((p) => ({
+      x: p.x,
+      y: p.y,
+      pressure: Math.min(1, Math.max(0, Number.isFinite(p.pressure) ? p.pressure : 0.5)),
+    })),
+    brush: {
+      radius: state.size / 2,
+      hardness: 1,
+      color: state.tool === "eraser" ? [246, 242, 233, 255] : hexRgba(state.color),
+      opacity: state.opacity / 100,
+      blend: state.tool === "eraser" ? "erase" : "normal",
+    },
   };
-  return call("apply_stroke", { points, brush }).then((result) => {
+}
+
+function engineStroke(payload) {
+  return call("apply_stroke", payload).then((result) => {
     paintFrame(result);
-    announce(state.tool === "eraser" ? "Erased with engine" : "Drawn with engine");
+    announce(payload.brush.blend === "erase" ? "Erased with engine" : "Drawn with engine");
   });
 }
 
@@ -251,11 +268,21 @@ function end(event) {
   if (id !== null && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
 
   if (useEngine) {
-    // Only a successful Rust stroke advances history; the JS fallback never snapshots here.
-    engineStroke().then(pushCheckpoint).catch((error) => {
-      jsStroke(stroke.path, wasTap, stroke.last, stroke.style, stroke.lineWidth, stroke.alpha);
-      announce("Engine stroke failed, used local drawing: " + (error.message || error));
-    });
+    const payload = strokePayload();
+    enginePending += 1;
+    enqueueEngine(() => engineStroke(payload).then(pushCheckpoint))
+      .catch((error) => {
+        engineReady = false;
+        undoStack.length = 0;
+        redoStack.length = 0;
+        snapshot();
+        jsStroke(stroke.path, wasTap, stroke.last, stroke.style, stroke.lineWidth, stroke.alpha);
+        announce("Engine stroke failed, switched to local drawing: " + (error.message || error));
+      })
+      .finally(() => {
+        enginePending -= 1;
+        syncHistoryButtons();
+      });
   } else {
     jsStroke(stroke.path, wasTap, stroke.last, stroke.style, stroke.lineWidth, stroke.alpha);
   }
@@ -361,7 +388,7 @@ function historyResult(result, verb) {
 }
 
 function undo() {
-  if (state.drawing || (!undoStack.length && !engineReady)) return;
+  if (state.drawing || enginePending > 0 || (!undoStack.length && !engineReady)) return;
   if (engineReady) {
     call("undo", {}).then((r) => historyResult(r, "undo")).catch((error) => {
       announce("Engine undo failed: " + (error.message || error));
@@ -373,7 +400,7 @@ function undo() {
 }
 
 function redo() {
-  if (state.drawing || (!redoStack.length && !engineReady)) return;
+  if (state.drawing || enginePending > 0 || (!redoStack.length && !engineReady)) return;
   if (engineReady) {
     call("redo", {}).then((r) => historyResult(r, "redo")).catch((error) => {
       announce("Engine redo failed: " + (error.message || error));
@@ -385,7 +412,7 @@ function redo() {
 }
 
 function clear() {
-  if (state.drawing || (!state.dirty && !engineReady)) return;
+  if (state.drawing || enginePending > 0 || (!state.dirty && !engineReady)) return;
   if (engineReady) {
     call("clear_active_layer", {}).then((result) => {
       paintFrame(result);
@@ -408,7 +435,7 @@ function clear() {
 }
 
 function clearSelection() {
-  if (!state.selection) return;
+  if (!state.selection || enginePending > 0) return;
   if (!invoke) { announce("Selection unavailable in local mode"); return; }
   call("clear_selection", {}).then((result) => {
     paintFrame(result);
@@ -437,8 +464,8 @@ function persistSettings() {
 function applySettings(settings) {
   if (!settings || typeof settings !== "object") return;
   if (typeof settings.title === "string" && settings.title) el("doc-title").value = settings.title;
-  if (settings.tool === "brush" || settings.tool === "eraser" || settings.tool === "select") setTool(settings.tool);
-  if (typeof settings.color === "string" && /^#[0-9a-f]{6}$/i.test(settings.color)) setColor(settings.color);
+  if (settings.tool === "brush" || settings.tool === "eraser" || settings.tool === "select") setTool(settings.tool, true);
+  if (typeof settings.color === "string" && /^#[0-9a-f]{6}$/i.test(settings.color)) setColor(settings.color, true);
   if (Number.isFinite(settings.size)) {
     const size = Math.min(64, Math.max(1, Math.round(settings.size)));
     state.size = size;
@@ -457,6 +484,7 @@ function applySettings(settings) {
 
 function openProject() {
   if (!invoke) { announce("Project files require the app"); return; }
+  if (enginePending > 0) return;
   call("pick_open_path", {}).then((path) => {
     if (!path) { announce("Open cancelled"); return null; }
     return call("read_file_bytes", { path }).then((bytes) => {
@@ -479,6 +507,7 @@ function openProject() {
 
 function saveProject() {
   if (!invoke) { announce("Project files require the app"); return; }
+  if (enginePending > 0) return;
   call("export_project", {}).then((bytes) => {
     if (!Array.isArray(bytes)) throw new Error("invalid project bytes");
     return call("pick_save_path", {}).then((path) => {
@@ -554,7 +583,7 @@ document.addEventListener("keydown", (event) => {
 
 setupSurface();
 if (invoke) loadingSettings = true;
-setColor(state.color);
+setColor(state.color, true);
 
 if (invoke) {
   call("get_settings", {}).then(applySettings).catch(() => {}).then(() => { loadingSettings = false; });
