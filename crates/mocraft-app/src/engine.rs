@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-use mocraft_core::{BlendMode, Color, Editor, HISTORY_CAPACITY, Point, Size};
+use mocraft_core::{BlendMode, Color, Editor, HISTORY_CAPACITY, LayerId, Point, Size};
 use mocraft_io::png_image::encode_png;
 use mocraft_project::{Project, load_project, save_project};
 use mocraft_raster::{Brush, SelectionMask, StrokePoint, Surface, draw_stroke};
@@ -37,6 +37,27 @@ pub struct DocumentInfo {
     pub width: u32,
     pub height: u32,
     pub active_layer_id: u64,
+}
+
+/// One row of the layers panel, serialized bottom→top (document order).
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayerInfo {
+    pub id: u64,
+    pub name: String,
+    pub visible: bool,
+    pub opacity: f32,
+    pub blend: String,
+    pub active: bool,
+}
+
+/// The panel payload: layer rows plus a fresh composite after each edit.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayersResult {
+    pub layers: Vec<LayerInfo>,
+    #[serde(flatten)]
+    pub frame: Frame,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -133,6 +154,30 @@ impl EngineSession {
         }
     }
 
+    pub fn layers_result(&self) -> LayersResult {
+        LayersResult {
+            layers: self.list_layers(),
+            frame: self.frame(),
+        }
+    }
+
+    /// Layers in document order, bottom→top.
+    pub fn list_layers(&self) -> Vec<LayerInfo> {
+        let active = self.editor.active_layer_id();
+        self.editor
+            .layers()
+            .iter()
+            .map(|layer| LayerInfo {
+                id: layer.id().0,
+                name: layer.name().to_owned(),
+                visible: layer.visible(),
+                opacity: layer.opacity(),
+                blend: blend_name(layer.blend_mode()).to_owned(),
+                active: Some(layer.id()) == active,
+            })
+            .collect()
+    }
+
     pub fn frame(&self) -> Frame {
         let surface = compose(self.editor.document(), &self.pixels);
         let (width, height) = (surface.width(), surface.height());
@@ -172,6 +217,95 @@ impl EngineSession {
             self.undo_pixels.pop_front();
         }
         self.redo_pixels.clear();
+    }
+
+    /// Snapshot pixels and clear redo only after the core edit succeeded.
+    fn record_edit(&mut self, before: LayerPixels) {
+        self.undo_pixels.push_back(before);
+        if self.undo_pixels.len() > HISTORY_CAPACITY {
+            self.undo_pixels.pop_front();
+        }
+        self.redo_pixels.clear();
+    }
+
+    fn layer_id(&self, id: u64) -> Result<LayerId, String> {
+        let id = LayerId(id);
+        self.editor
+            .find_layer(id)
+            .map(|_| id)
+            .ok_or_else(|| "unknown layer".to_owned())
+    }
+
+    fn edit_layer(
+        &mut self,
+        edit: impl FnOnce(&mut Editor, LayerId) -> Result<(), mocraft_core::CoreError>,
+        id: u64,
+    ) -> Result<(), String> {
+        let id = self.layer_id(id)?;
+        let before = self.pixels.clone();
+        edit(&mut self.editor, id).map_err(|error| format!("{error:?}"))?;
+        self.record_edit(before);
+        Ok(())
+    }
+
+    pub fn add_layer(&mut self, name: String) -> Result<LayersResult, String> {
+        if name.trim().is_empty() {
+            return Err("layer name cannot be empty".to_owned());
+        }
+        let before = self.pixels.clone();
+        let id = self
+            .editor
+            .add_layer(name)
+            .map_err(|error| format!("{error:?}"))?;
+        self.pixels.set(
+            id,
+            Surface::new(self.editor.size().width, self.editor.size().height),
+        );
+        self.record_edit(before);
+        Ok(self.layers_result())
+    }
+
+    pub fn remove_layer(&mut self, id: u64) -> Result<LayersResult, String> {
+        let id = self.layer_id(id)?;
+        if !self.pixels.contains(id) {
+            return Err("layer has no pixels".to_owned());
+        }
+        let before = self.pixels.clone();
+        self.editor
+            .remove_layer(id)
+            .map_err(|error| format!("{error:?}"))?;
+        self.pixels.remove(id);
+        self.record_edit(before);
+        Ok(self.layers_result())
+    }
+
+    pub fn reorder_layer(&mut self, id: u64, position: usize) -> Result<LayersResult, String> {
+        self.edit_layer(|editor, id| editor.reorder_layer(id, position), id)?;
+        Ok(self.layers_result())
+    }
+
+    pub fn set_layer_visible(&mut self, id: u64, visible: bool) -> Result<LayersResult, String> {
+        self.edit_layer(|editor, id| editor.set_layer_visible(id, visible), id)?;
+        Ok(self.layers_result())
+    }
+
+    pub fn set_layer_opacity(&mut self, id: u64, opacity: f32) -> Result<LayersResult, String> {
+        if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
+            return Err("layer opacity must be within 0..=1".to_owned());
+        }
+        self.edit_layer(|editor, id| editor.set_layer_opacity(id, opacity), id)?;
+        Ok(self.layers_result())
+    }
+
+    pub fn set_layer_blend(&mut self, id: u64, blend: &str) -> Result<LayersResult, String> {
+        let mode = parse_blend(blend)?;
+        self.edit_layer(|editor, id| editor.set_blend_mode(id, mode), id)?;
+        Ok(self.layers_result())
+    }
+
+    pub fn set_active_layer(&mut self, id: u64) -> Result<LayersResult, String> {
+        self.edit_layer(|editor, id| editor.set_active_layer(id), id)?;
+        Ok(self.layers_result())
     }
 
     pub fn apply_stroke(
@@ -340,6 +474,25 @@ impl EngineSession {
             self.record_stroke(before);
         }
         Ok(self.frame())
+    }
+}
+
+fn blend_name(mode: BlendMode) -> &'static str {
+    match mode {
+        BlendMode::Normal => "normal",
+        BlendMode::Multiply => "multiply",
+        BlendMode::Screen => "screen",
+        BlendMode::Erase => "erase",
+    }
+}
+
+fn parse_blend(name: &str) -> Result<BlendMode, String> {
+    match name.to_ascii_lowercase().as_str() {
+        "normal" => Ok(BlendMode::Normal),
+        "multiply" => Ok(BlendMode::Multiply),
+        "screen" => Ok(BlendMode::Screen),
+        "erase" => Ok(BlendMode::Erase),
+        _ => Err(format!("unknown blend mode: {name}")),
     }
 }
 
@@ -648,6 +801,233 @@ mod tests {
         assert!(session.selection().is_some());
         session.redo();
         assert!(session.selection().is_some());
+    }
+
+    fn paint(session: &mut EngineSession, x: f32) {
+        paint_color(session, x, [255, 255, 255, 255]);
+    }
+
+    fn paint_color(session: &mut EngineSession, x: f32, color: [u8; 4]) {
+        session
+            .apply_stroke(
+                vec![StrokePointInput {
+                    x,
+                    y: 1.0,
+                    pressure: 1.0,
+                }],
+                BrushInput { color, ..brush() },
+            )
+            .expect("stroke");
+    }
+
+    fn alpha_at(frame: &Frame, x: usize, y: usize) -> u8 {
+        frame.pixels[(y * frame.width as usize + x) * 4 + 3]
+    }
+
+    fn pixel_at(frame: &Frame, x: usize, y: usize) -> [u8; 4] {
+        let offset = (y * frame.width as usize + x) * 4;
+        frame.pixels[offset..offset + 4]
+            .try_into()
+            .expect("RGBA pixel")
+    }
+
+    #[test]
+    fn layers_add_paint_and_compose_independently() {
+        let mut session = session();
+        paint(&mut session, 0.0);
+        let bottom = session.info().active_layer_id;
+        let added = session.add_layer("Layer 2".to_owned()).expect("add layer");
+        let top = added.layers.last().expect("new layer").id;
+        assert_eq!(added.layers.len(), 2);
+        assert_eq!(added.layers[1].name, "Layer 2");
+        assert!(added.layers[1].active);
+        paint(&mut session, 3.0);
+        assert_ne!(bottom, top);
+        assert!(alpha_at(&session.frame(), 0, 1) > 0);
+        assert!(alpha_at(&session.frame(), 3, 1) > 0);
+        assert!(added.layers.iter().all(|layer| layer.visible));
+    }
+
+    #[test]
+    fn remove_active_layer_falls_back_and_last_layer_is_rejected() {
+        let mut session = session();
+        let bottom = session.info().active_layer_id;
+        let added = session.add_layer("top".to_owned()).expect("add");
+        let top = added.layers[1].id;
+        paint(&mut session, 3.0);
+        let removed = session.remove_layer(top).expect("remove active");
+        assert_eq!(removed.layers.len(), 1);
+        assert_eq!(removed.layers[0].id, bottom);
+        assert!(removed.layers[0].active);
+        assert_eq!(alpha_at(&removed.frame, 3, 1), 0);
+        assert!(
+            session
+                .remove_layer(bottom)
+                .err()
+                .is_some_and(|error| error.contains("LastLayer"))
+        );
+        assert_eq!(
+            session.remove_layer(999).err().as_deref(),
+            Some("unknown layer")
+        );
+    }
+
+    #[test]
+    fn reorder_visibility_opacity_blend_and_active_round_trip() {
+        let mut session = session();
+        paint(&mut session, 0.0);
+        let bottom = session.info().active_layer_id;
+        let top = session.add_layer("top".to_owned()).expect("add").layers[1].id;
+        // Distinct colors on the same pixel make stacking order observable in RGB.
+        paint_color(&mut session, 0.0, [255, 0, 0, 255]);
+        let before_reorder = session.frame();
+
+        let reordered = session.reorder_layer(top, 0).expect("reorder");
+        assert_eq!(reordered.layers[0].id, top);
+        assert_eq!(reordered.layers[1].id, bottom);
+        assert_ne!(
+            pixel_at(&reordered.frame, 0, 1),
+            pixel_at(&before_reorder, 0, 1),
+            "reorder changes compositing"
+        );
+
+        let hidden = session.set_layer_visible(bottom, false).expect("hide");
+        assert!(
+            !hidden
+                .layers
+                .iter()
+                .find(|l| l.id == bottom)
+                .unwrap()
+                .visible
+        );
+        assert_eq!(
+            pixel_at(&hidden.frame, 0, 1),
+            [255, 0, 0, 255],
+            "hiding bottom leaves only the red top"
+        );
+        assert_ne!(
+            pixel_at(&hidden.frame, 0, 1),
+            pixel_at(&reordered.frame, 0, 1),
+            "hiding bottom changes compositing"
+        );
+        let shown = session.set_layer_visible(bottom, true).expect("show");
+        assert!(
+            shown
+                .layers
+                .iter()
+                .find(|l| l.id == bottom)
+                .unwrap()
+                .visible
+        );
+
+        let faded = session.set_layer_opacity(top, 0.5).expect("opacity");
+        assert_eq!(faded.layers[0].opacity, 0.5);
+        assert!(alpha_at(&faded.frame, 0, 1) > 0);
+        assert!(session.set_layer_opacity(top, f32::NAN).is_err());
+        assert!(session.set_layer_opacity(top, 1.5).is_err());
+
+        let blended = session.set_layer_blend(top, "MuLtIpLy").expect("blend");
+        assert_eq!(blended.layers[0].blend, "multiply");
+        assert_eq!(
+            session.set_layer_blend(top, "weird").err().as_deref(),
+            Some("unknown blend mode: weird")
+        );
+
+        let activated = session.set_active_layer(bottom).expect("activate");
+        assert!(
+            activated
+                .layers
+                .iter()
+                .find(|l| l.id == bottom)
+                .unwrap()
+                .active
+        );
+        paint(&mut session, 2.0);
+        assert!(
+            session
+                .pixels
+                .get(mocraft_core::LayerId(bottom))
+                .and_then(|surface| surface.get(2, 1))
+                .is_some_and(|color| color.a > 0),
+            "new active layer receives paint"
+        );
+    }
+
+    #[test]
+    fn every_layer_edit_aligns_with_undo_redo_and_failed_edits_do_not() {
+        let mut session = session();
+        let first = session.info().active_layer_id;
+        let edits: Vec<Box<dyn Fn(&mut EngineSession) -> Result<(), String>>> = vec![
+            Box::new(|s| s.add_layer("added".to_owned()).map(|_| ())),
+            Box::new(|s| s.reorder_layer(first, 1).map(|_| ())),
+            Box::new(|s| s.set_layer_visible(first, false).map(|_| ())),
+            Box::new(|s| s.set_layer_opacity(first, 0.25).map(|_| ())),
+            Box::new(|s| s.set_layer_blend(first, "screen").map(|_| ())),
+            Box::new(|s| s.set_active_layer(first).map(|_| ())),
+        ];
+        for edit in &edits {
+            let before = session.layers_result();
+            edit(&mut session).expect("edit");
+            let edited = session.layers_result();
+            assert_ne!(edited.layers, before.layers, "edit changes document state");
+            let undone = session.undo();
+            assert!(undone.changed, "undo after layer edit");
+            assert_eq!(
+                session.layers_result(),
+                before,
+                "undo restores state and pixels"
+            );
+            let redone = session.redo();
+            assert!(redone.changed, "redo after layer edit");
+            assert_eq!(
+                session.layers_result(),
+                edited,
+                "redo restores state and pixels"
+            );
+        }
+        let active = session.info().active_layer_id;
+        paint(&mut session, 3.0);
+        let after_failures = session.layers_result();
+        assert!(session.remove_layer(999).is_err());
+        assert!(session.set_layer_blend(active, "bogus").is_err());
+        assert!(session.set_layer_opacity(active, 2.0).is_err());
+        assert_eq!(session.layers_result(), after_failures);
+        session.undo();
+        assert_ne!(
+            session.layers_result(),
+            after_failures,
+            "failed edits left no history entry"
+        );
+        session.redo();
+        assert_eq!(session.layers_result(), after_failures);
+        paint(&mut session, 1.0);
+        assert!(session.undo().changed, "stroke history still aligned");
+        assert!(session.redo().changed);
+    }
+
+    #[test]
+    fn remove_paints_and_project_round_trip_preserve_all_layers() {
+        let mut session = session();
+        let bottom = session.info().active_layer_id;
+        paint(&mut session, 0.0);
+        let top = session.add_layer("top".to_owned()).expect("add").layers[1].id;
+        paint(&mut session, 3.0);
+        session.set_layer_opacity(top, 0.5).expect("opacity");
+        session.select_rect(0.0, 0.0, 1.0, 1.0).expect("select");
+
+        let bytes = session.export_project().expect("export");
+        let (loaded, result) = EngineSession::import_project(&bytes).expect("import");
+        assert_eq!(loaded.list_layers().len(), 2);
+        assert_eq!(loaded.list_layers()[1].opacity, 0.5);
+        assert_eq!(loaded.frame(), result.frame);
+        assert_eq!(result.frame, session.frame());
+        assert_eq!(loaded.selection(), session.selection());
+        let mut restored = loaded;
+        paint(&mut restored, 2.0);
+        assert!(restored.undo().changed);
+        let removed = restored.remove_layer(top).expect("remove after import");
+        assert_eq!(removed.layers.len(), 1);
+        assert_eq!(removed.layers[0].id, bottom);
     }
 
     #[test]
