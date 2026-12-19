@@ -23,7 +23,7 @@ fn clear_masked(surface: &mut Surface, mask: &SelectionMask) {
 fn rect_and_ellipse_selection_clears_only_masked_pixels() {
     let size = Size::new(7, 5);
     let expected_clear = |x: i32, y: i32| {
-        (x >= 1 && x <= 3 && y >= 1 && y <= 3) || {
+        ((1..=3).contains(&x) && (1..=3).contains(&y)) || {
             let dx = (x as f32 - 5.0) / 2.5;
             let dy = (y as f32 - 2.0) / 1.5;
             dx * dx + dy * dy <= 1.0

@@ -17,7 +17,7 @@ fn filled(width: u32, height: u32, color: Color) -> Surface {
 }
 
 fn one_layer_project() -> Project {
-    let mut document = Document::new("x", Size::new(2, 1));
+    let document = Document::new("x", Size::new(2, 1));
     let id = document.active_layer_id().expect("default layer");
     let mut pixels = LayerPixels::new();
     pixels.set(id, filled(2, 1, Color::rgba(10, 20, 30, 255)));
