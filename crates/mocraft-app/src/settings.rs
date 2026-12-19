@@ -52,7 +52,12 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .parent()
         .ok_or_else(|| "no settings directory".to_string())?;
     fs::create_dir_all(dir).map_err(|e| format!("cannot create config directory: {e}"))?;
-    let tmp = dir.join("settings.json.tmp");
+    static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let tmp = dir.join(format!(
+        "settings.json.tmp.{}.{}",
+        std::process::id(),
+        NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     {
         let mut file =
             fs::File::create(&tmp).map_err(|e| format!("cannot create temp settings file: {e}"))?;

@@ -4,8 +4,8 @@ use std::sync::Mutex;
 
 use mocraft_core::{BlendMode, Color, Editor, Point, Size};
 use mocraft_io::png_image::encode_png;
-use mocraft_raster::{Brush, LayerPixels, StrokePoint, Surface, draw_stroke};
-use mocraft_render::compose;
+use mocraft_raster::{Brush, StrokePoint, Surface, draw_stroke};
+use mocraft_render::{LayerPixels, compose};
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_WIDTH: u32 = 1280;

@@ -422,10 +422,10 @@ document.addEventListener("keydown", (event) => {
 });
 
 setupSurface();
+if (invoke) loadingSettings = true;
 setColor(state.color);
 
 if (invoke) {
-  loadingSettings = true;
   call("get_settings", {}).then(applySettings).catch(() => {}).then(() => { loadingSettings = false; });
   const title = el("doc-title").value.trim() || "Untitled painting";
   call("new_document", { width: W, height: H, title })

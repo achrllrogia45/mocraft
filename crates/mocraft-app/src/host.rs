@@ -179,7 +179,7 @@ pub async fn pick_save_path(
     .await
     .map_err(|e| e.to_string())?;
     if let Some(ref path) = choice {
-        if let Ok(canonical) = fs::canonicalize(path) {
+        if let Ok(canonical) = canonical_for_check(path, true) {
             let mut set = picked.0.lock().map_err(|e| e.to_string())?;
             set.insert(canonical);
         }
