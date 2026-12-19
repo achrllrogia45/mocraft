@@ -317,6 +317,15 @@ canvas {
 
 canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
+.selection-overlay {
+  position: absolute;
+  border: 1px dashed var(--accent);
+  background: #c98b2e26;
+  pointer-events: none;
+}
+
+.selection-overlay[hidden] { display: none; }
+
 .empty-hint {
   position: absolute;
   top: 50%;
@@ -368,6 +377,11 @@ canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .status-hint { display: none; }
   .toolbar { gap: 8px 14px; }
   .tool-group + .tool-group { padding-left: 14px; }
+}
+
+@media (max-width: 1280px) {
+  .toolbar { gap: 8px 12px; }
+  .actions { margin-left: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -32,6 +32,10 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.4 3.6a1.6 1.6 0 0 1 2.3 0l5.7 5.7a1.6 1.6 0 0 1 0 2.3l-4.7 4.7H5.2l-2.3-2.3a1.6 1.6 0 0 1 0-2.3L8.4 3.6Z"/><path d="M6.4 16.3h11"/></svg>
             <span>Eraser</span>
           </button>
+          <button id="select-tool" class="tool-button" type="button" aria-label="Rectangle select tool" aria-pressed="false" title="Rectangle select (S)">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5V4.2a.7.7 0 0 1 .7-.7h2.3m6 0h2.3a.7.7 0 0 1 .7.7v2.3m0 7v2.3a.7.7 0 0 1-.7.7h-2.3m-6 0H4.2a.7.7 0 0 1-.7-.7v-2.3"/><path d="M8 8h4v4H8z"/></svg>
+            <span>Select</span>
+          </button>
         </div>
 
         <div class="tool-group swatches" role="group" aria-label="Color presets">
@@ -62,9 +66,12 @@
         </div>
 
         <div class="tool-group actions">
+          <button id="open" class="action-button" type="button" aria-label="Open a saved project" title="Open a saved project">Open</button>
           <button id="undo" class="action-button" type="button" disabled title="Undo (Ctrl/Cmd+Z)">Undo</button>
           <button id="redo" class="action-button" type="button" disabled title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
           <button id="clear" class="action-button" type="button" title="Clear the canvas">Clear</button>
+          <button id="clear-selection" class="action-button" type="button" aria-label="Clear selection" disabled title="Erase pixels inside the selection (Delete)">Clear selection</button>
+          <button id="save-project" class="action-button" type="button" aria-label="Save project to file" title="Save the project to a file (Ctrl/Cmd+P)">Save project</button>
           <button id="save" class="action-button action-primary" type="button" title="Download as PNG (Ctrl/Cmd+S)">Save PNG</button>
         </div>
       </nav>
@@ -72,10 +79,11 @@
       <main class="stage">
         <div class="sheet">
           <canvas id="canvas" width="1280" height="800" aria-label="Painting canvas" aria-describedby="empty-hint" tabindex="0"></canvas>
+          <div id="selection-overlay" class="selection-overlay" aria-hidden="true" hidden></div>
           <div id="empty-hint" class="empty-hint">
             <span class="hint-rule"></span>
             <p>Your canvas is ready</p>
-            <span class="hint-sub">Drag to draw · B for brush · E for eraser</span>
+            <span class="hint-sub">Drag to draw · B brush · E eraser · S select</span>
           </div>
         </div>
       </main>
@@ -85,7 +93,7 @@
         <span class="status-item"><span class="status-key">Color</span><span id="ink-readout">#22201E</span></span>
         <span class="status-item"><span class="status-key">Size</span><span id="size-readout">8 px</span></span>
         <span class="status-item"><span class="status-key">Opacity</span><span id="opacity-readout">100%</span></span>
-        <span class="status-item status-hint">Ctrl/Cmd+Z undo · Shift for redo · Ctrl/Cmd+S save</span>
+        <span class="status-item status-hint">Ctrl/Cmd+Z undo · S select · Delete clear selection · Ctrl/Cmd+S save PNG</span>
       </footer>
     </div>
     <script src="app.js"></script>

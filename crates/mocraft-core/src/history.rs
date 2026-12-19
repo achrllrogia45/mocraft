@@ -31,6 +31,16 @@ impl Editor {
         &self.document
     }
 
+    /// Wrap an existing document with empty history, preserving layer state and order.
+    #[must_use]
+    pub fn from_document(document: Document) -> Self {
+        Self {
+            document,
+            undo: VecDeque::new(),
+            redo: VecDeque::new(),
+        }
+    }
+
     #[must_use]
     pub fn name(&self) -> &str {
         self.document.name()
