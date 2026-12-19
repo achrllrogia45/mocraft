@@ -959,12 +959,12 @@ mod tests {
         let first = session.info().active_layer_id;
         type Edit = Box<dyn Fn(&mut EngineSession) -> Result<(), String>>;
         let edits: Vec<Edit> = vec![
-            Box::new(|s| s.add_layer("added".to_owned()).map(|_| ())),
-            Box::new(|s| s.reorder_layer(first, 1).map(|_| ())),
-            Box::new(|s| s.set_layer_visible(first, false).map(|_| ())),
-            Box::new(|s| s.set_layer_opacity(first, 0.25).map(|_| ())),
-            Box::new(|s| s.set_layer_blend(first, "screen").map(|_| ())),
-            Box::new(|s| s.set_active_layer(first).map(|_| ())),
+            Box::new(move |s| s.add_layer("added".to_owned()).map(|_| ())),
+            Box::new(move |s| s.reorder_layer(first, 1).map(|_| ())),
+            Box::new(move |s| s.set_layer_visible(first, false).map(|_| ())),
+            Box::new(move |s| s.set_layer_opacity(first, 0.25).map(|_| ())),
+            Box::new(move |s| s.set_layer_blend(first, "screen").map(|_| ())),
+            Box::new(move |s| s.set_active_layer(first).map(|_| ())),
         ];
         for edit in &edits {
             let before = session.layers_result();
