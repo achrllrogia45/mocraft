@@ -96,8 +96,8 @@ body {
 .doc-title {
   display: block;
   width: min(360px, 32vw);
-  padding: 2px 4px;
-  margin: 0 0 0 -4px;
+  padding: 8px;
+  margin: 0 0 0 -8px;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
