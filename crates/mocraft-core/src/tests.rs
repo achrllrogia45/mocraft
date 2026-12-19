@@ -228,3 +228,20 @@ fn failed_mutations_do_not_create_history_entries() {
     assert!(!editor.undo());
     assert_eq!(editor.document(), &before);
 }
+
+#[test]
+fn from_document_preserves_layers_and_starts_with_empty_history() {
+    let mut source = new_editor();
+    let second = source.add_layer("Second").unwrap();
+    source.set_active_layer(second).unwrap();
+    source.rename_layer(second, "Ink").unwrap();
+    source.set_layer_visible(second, false).unwrap();
+    source.set_layer_opacity(second, 0.5).unwrap();
+    source.set_blend_mode(second, BlendMode::Multiply).unwrap();
+    let original = source.document().clone();
+
+    let mut restored = Editor::from_document(original.clone());
+    assert_eq!(restored.document(), &original);
+    assert!(!restored.undo());
+    assert!(!restored.redo());
+}

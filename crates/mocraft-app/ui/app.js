@@ -22,6 +22,10 @@ const state = {
   last: null,
   pathLength: 0,
   dirty: false,
+  selection: null,
+  selecting: false,
+  selectId: null,
+  selectStart: null,
 };
 
 const paper = "#f6f2e9";
@@ -81,7 +85,26 @@ function announce(message) {
   el("doc-state").textContent = message;
 }
 
+const selectionOverlay = el("selection-overlay");
+
+function setSelection(rect) {
+  state.selection = rect;
+  if (!rect) {
+    selectionOverlay.hidden = true;
+    el("clear-selection").disabled = true;
+    return;
+  }
+  const screen = canvas.getBoundingClientRect();
+  selectionOverlay.style.left = (rect.x * screen.width / W) + "px";
+  selectionOverlay.style.top = (rect.y * screen.height / H) + "px";
+  selectionOverlay.style.width = (rect.width * screen.width / W) + "px";
+  selectionOverlay.style.height = (rect.height * screen.height / H) + "px";
+  selectionOverlay.hidden = false;
+  el("clear-selection").disabled = false;
+}
+
 function setupSurface() {
+  setSelection(null);
   ctx.fillStyle = paper;
   ctx.fillRect(0, 0, W, H);
   ctx.lineCap = "round";
@@ -91,13 +114,15 @@ function setupSurface() {
 
 function setTool(tool) {
   state.tool = tool;
-  const brush = tool === "brush";
-  el("brush-tool").classList.toggle("is-active", brush);
-  el("eraser-tool").classList.toggle("is-active", !brush);
-  el("brush-tool").setAttribute("aria-pressed", String(brush));
-  el("eraser-tool").setAttribute("aria-pressed", String(!brush));
-  el("tool-readout").textContent = brush ? "Brush" : "Eraser";
-  announce(brush ? "Brush selected" : "Eraser selected");
+  for (const name of ["brush", "eraser", "select"]) {
+    const active = name === tool;
+    el(name + "-tool").classList.toggle("is-active", active);
+    el(name + "-tool").setAttribute("aria-pressed", String(active));
+  }
+  if (tool !== "select") setSelection(null);
+  canvas.style.cursor = tool === "select" ? "cell" : "crosshair";
+  el("tool-readout").textContent = tool[0].toUpperCase() + tool.slice(1);
+  announce(tool[0].toUpperCase() + tool.slice(1) + " selected");
   persistSettings();
 }
 
@@ -236,15 +261,64 @@ function end(event) {
   }
 }
 
+function selectionRect(start, end) {
+  const left = Math.max(0, Math.min(start.x, end.x));
+  const top = Math.max(0, Math.min(start.y, end.y));
+  const right = Math.min(W, Math.max(start.x, end.x));
+  const bottom = Math.min(H, Math.max(start.y, end.y));
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
 canvas.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 && event.pointerType === "mouse") return;
   event.preventDefault();
+  if (state.tool === "select") {
+    canvas.setPointerCapture(event.pointerId);
+    state.selecting = true;
+    state.selectId = event.pointerId;
+    state.selectStart = pointFrom(event);
+    setSelection(null);
+    return;
+  }
   if (!engineReady) snapshot();
   begin(event);
 });
-canvas.addEventListener("pointermove", move);
-canvas.addEventListener("pointerup", end);
-canvas.addEventListener("pointercancel", end);
+canvas.addEventListener("pointermove", (event) => {
+  if (state.selecting && event.pointerId === state.selectId) {
+    setSelection(selectionRect(state.selectStart, pointFrom(event)));
+    return;
+  }
+  move(event);
+});
+canvas.addEventListener("pointerup", (event) => {
+  if (!state.selecting) { end(event); return; }
+  if (event.pointerId !== state.selectId) return;
+  state.selecting = false;
+  if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+  const rect = selectionRect(state.selectStart, pointFrom(event));
+  state.selectId = null;
+  state.selectStart = null;
+  if (rect.width <= 0 || rect.height <= 0) { setSelection(null); announce("Selection cancelled"); return; }
+  if (!invoke) {
+    setSelection(rect);
+    announce("Selection unavailable in local mode: open the app to erase it");
+    return;
+  }
+  call("select_rect", { x: rect.x, y: rect.y, width: rect.width, height: rect.height })
+    .then((selected) => {
+      if (selected) { setSelection(rect); announce("Selection ready — press Delete to clear"); }
+      else { setSelection(null); announce("Selection is outside the canvas"); }
+    })
+    .catch((error) => { setSelection(null); announce("Selection failed: " + (error.message || error)); });
+});
+canvas.addEventListener("pointercancel", (event) => {
+  if (state.selecting) {
+    state.selecting = false;
+    state.selectId = null;
+    state.selectStart = null;
+    setSelection(null);
+  } else end(event);
+});
 canvas.addEventListener("lostpointercapture", (event) => {
   if (state.drawing) end(event);
 });
@@ -252,9 +326,8 @@ window.addEventListener("blur", () => {
   if (state.drawing) end({ pointerId: state.pointerId });
 });
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+window.addEventListener("resize", () => setSelection(state.selection));
 
-el("brush-tool").addEventListener("click", () => setTool("brush"));
-el("eraser-tool").addEventListener("click", () => setTool("eraser"));
 document.querySelectorAll(".swatch").forEach((swatch) => {
   swatch.addEventListener("click", () => setColor(swatch.style.getPropertyValue("--swatch").trim()));
 });
@@ -334,6 +407,17 @@ function clear() {
   announce("Canvas cleared");
 }
 
+function clearSelection() {
+  if (!state.selection) return;
+  if (!invoke) { announce("Selection unavailable in local mode"); return; }
+  call("clear_selection", {}).then((result) => {
+    paintFrame(result);
+    pushCheckpoint();
+    setSelection(null);
+    announce("Selection cleared");
+  }).catch((error) => announce("Clear selection failed: " + (error.message || error)));
+}
+
 function currentSettings() {
   return {
     title: el("doc-title").value,
@@ -353,7 +437,7 @@ function persistSettings() {
 function applySettings(settings) {
   if (!settings || typeof settings !== "object") return;
   if (typeof settings.title === "string" && settings.title) el("doc-title").value = settings.title;
-  if (settings.tool === "brush" || settings.tool === "eraser") setTool(settings.tool);
+  if (settings.tool === "brush" || settings.tool === "eraser" || settings.tool === "select") setTool(settings.tool);
   if (typeof settings.color === "string" && /^#[0-9a-f]{6}$/i.test(settings.color)) setColor(settings.color);
   if (Number.isFinite(settings.size)) {
     const size = Math.min(64, Math.max(1, Math.round(settings.size)));
@@ -369,6 +453,39 @@ function applySettings(settings) {
     el("opacity-value").textContent = state.opacity + "%";
     el("opacity-readout").textContent = state.opacity + "%";
   }
+}
+
+function openProject() {
+  if (!invoke) { announce("Project files require the app"); return; }
+  call("pick_open_path", {}).then((path) => {
+    if (!path) { announce("Open cancelled"); return null; }
+    return call("read_file_bytes", { path }).then((bytes) => {
+      if (!Array.isArray(bytes)) throw new Error("invalid project bytes");
+      return call("import_project", { bytes });
+    });
+  }).then((result) => {
+    if (!result) return;
+    paintFrame(result.frame || result);
+    el("doc-size").textContent = (result.frame || result).width + " × " + (result.frame || result).height;
+    if (result.title) el("doc-title").value = result.title;
+    undoStack.length = 0;
+    redoStack.length = 0;
+    engineReady = true;
+    syncHistoryButtons();
+    setSelection(null);
+    announce("Opened " + (result.title || "project"));
+  }).catch((error) => announce("Open failed: " + (error.message || error)));
+}
+
+function saveProject() {
+  if (!invoke) { announce("Project files require the app"); return; }
+  call("export_project", {}).then((bytes) => {
+    if (!Array.isArray(bytes)) throw new Error("invalid project bytes");
+    return call("pick_save_path", {}).then((path) => {
+      if (!path) { announce("Save cancelled"); return; }
+      return call("write_file_bytes", { path, bytes }).then(() => announce("Saved project as " + path));
+    });
+  }).catch((error) => announce("Save project failed: " + (error.message || error)));
 }
 
 function save() {
@@ -396,6 +513,12 @@ function save() {
   download(canvas.toDataURL("image/png"), false);
 }
 
+el("brush-tool").addEventListener("click", () => setTool("brush"));
+el("eraser-tool").addEventListener("click", () => setTool("eraser"));
+el("select-tool").addEventListener("click", () => setTool("select"));
+el("clear-selection").addEventListener("click", clearSelection);
+el("open").addEventListener("click", openProject);
+el("save-project").addEventListener("click", saveProject);
 el("undo").addEventListener("click", undo);
 el("redo").addEventListener("click", redo);
 el("clear").addEventListener("click", clear);
@@ -418,6 +541,14 @@ document.addEventListener("keydown", (event) => {
     setTool("brush");
   } else if (!mod && (event.key === "e" || event.key === "E")) {
     setTool("eraser");
+  } else if (!mod && (event.key === "s" || event.key === "S")) {
+    setTool("select");
+  } else if (!mod && (event.key === "Delete" || event.key === "Backspace")) {
+    event.preventDefault();
+    clearSelection();
+  } else if (mod && event.key.toLowerCase() === "p") {
+    event.preventDefault();
+    saveProject();
   }
 });
 
