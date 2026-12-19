@@ -236,7 +236,7 @@ mod tests {
     fn round_trip_multiple_chunks_including_empty() {
         let mut writer = ContainerWriter::new();
         writer.push(*b"DATA", b"hello").unwrap();
-        writer.push(*b"EMPTY", b"").unwrap();
+        writer.push(*b"EMPT", b"").unwrap();
         writer.push(*b"DATA", &[0, 1, 2, 255]).unwrap();
         let bytes = writer.finish();
 
@@ -251,7 +251,7 @@ mod tests {
         assert_eq!(
             reader.next_chunk().unwrap(),
             Some(Chunk {
-                kind: *b"EMPTY",
+                kind: *b"EMPT",
                 payload: Vec::new(),
             })
         );

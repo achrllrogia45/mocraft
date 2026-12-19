@@ -12,9 +12,7 @@ use crate::IoError;
 pub const MAX_PIXELS: usize = 100_000_000;
 
 fn checked_pixels(width: u32, height: u32) -> Result<usize, IoError> {
-    let pixels = u64::from(width)
-        .checked_mul(u64::from(height))
-        .unwrap_or(u64::MAX);
+    let pixels = u64::from(width).saturating_mul(u64::from(height));
     if width == 0 || height == 0 || pixels > MAX_PIXELS as u64 {
         return Err(IoError::InvalidDimensions(width, height));
     }
@@ -94,7 +92,7 @@ pub fn decode_png(bytes: &[u8]) -> Result<Surface, IoError> {
     }
 
     let mut surface = Surface::new(width, height);
-    for (i, chunk) in raw.chunks_exact(4).enumerate() {
+    for (i, chunk) in raw.as_chunks::<4>().0.iter().enumerate() {
         let x = (i % width as usize) as i32;
         let y = (i / width as usize) as i32;
         surface.set(x, y, Color::rgba(chunk[0], chunk[1], chunk[2], chunk[3]));
