@@ -19,6 +19,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 mocraft-core = { path = "../mocraft-core" }
+mocraft-project = { path = "../mocraft-project" }
 mocraft-raster = { path = "../mocraft-raster" }
 mocraft-render = { path = "../mocraft-render" }
 mocraft-io = { path = "../mocraft-io" }

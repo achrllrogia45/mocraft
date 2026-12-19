@@ -5,7 +5,8 @@ use std::sync::Mutex;
 
 use mocraft_core::{BlendMode, Color, Editor, HISTORY_CAPACITY, Point, Size};
 use mocraft_io::png_image::encode_png;
-use mocraft_raster::{Brush, StrokePoint, Surface, draw_stroke};
+use mocraft_project::{Project, load_project, save_project};
+use mocraft_raster::{Brush, SelectionMask, StrokePoint, Surface, draw_stroke};
 use mocraft_render::{LayerPixels, compose};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +28,7 @@ pub struct EngineSession {
     /// Pixel snapshots mirroring the core undo/redo history (same capacity).
     undo_pixels: VecDeque<LayerPixels>,
     redo_pixels: VecDeque<LayerPixels>,
+    selection: Option<SelectionMask>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
@@ -35,6 +37,14 @@ pub struct DocumentInfo {
     pub width: u32,
     pub height: u32,
     pub active_layer_id: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadResult {
+    #[serde(flatten)]
+    pub frame: Frame,
+    pub title: String,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -103,6 +113,7 @@ impl EngineSession {
             pixels,
             undo_pixels: VecDeque::new(),
             redo_pixels: VecDeque::new(),
+            selection: None,
             brush: Brush {
                 radius: 4.0,
                 hardness: 1.0,
@@ -228,12 +239,107 @@ impl EngineSession {
             self.pixels.set(id, surface);
             self.record_stroke(before);
         }
+        self.selection = None;
         self.frame()
     }
 
     pub fn export_png(&self) -> Result<Vec<u8>, String> {
         let surface = compose(self.editor.document(), &self.pixels);
         encode_png(&surface).map_err(|error| error.to_string())
+    }
+
+    pub fn snapshot_project(&self) -> Project {
+        Project {
+            document: self.editor.document().clone(),
+            pixels: self.pixels.clone(),
+            selection: self.selection.clone(),
+        }
+    }
+
+    /// Rebuild a session from saved state with an empty history and default brush.
+    pub fn restore_project(project: Project) -> Self {
+        let size = project.document.size();
+        let mut session = Self::new(size.width, size.height, project.document.name());
+        session.editor = Editor::from_document(project.document);
+        session.pixels = project.pixels;
+        session.selection = project.selection;
+        session
+    }
+
+    pub fn import_project(bytes: &[u8]) -> Result<(Self, LoadResult), String> {
+        let project = load_project(bytes).map_err(|error| error.to_string())?;
+        validate_dimension(project.document.size().width)?;
+        validate_dimension(project.document.size().height)?;
+        let title = project.document.name().to_owned();
+        let session = Self::restore_project(project);
+        let result = LoadResult {
+            frame: session.frame(),
+            title,
+        };
+        Ok((session, result))
+    }
+
+    pub fn export_project(&self) -> Result<Vec<u8>, String> {
+        save_project(&self.snapshot_project()).map_err(|error| error.to_string())
+    }
+
+    #[cfg(test)]
+    pub fn selection(&self) -> Option<&SelectionMask> {
+        self.selection.as_ref()
+    }
+
+    /// Select a rectangle in canvas-pixel coordinates (width/height must be positive).
+    pub fn select_rect(&mut self, x: f32, y: f32, width: f32, height: f32) -> Result<bool, String> {
+        let values = [x, y, width, height];
+        if values.iter().any(|value| !value.is_finite()) {
+            return Err("selection contains a non-finite value".to_owned());
+        }
+        if width <= 0.0 || height <= 0.0 {
+            return Err("selection width and height must be positive".to_owned());
+        }
+        let x1 = x + width;
+        let y1 = y + height;
+        if !x1.is_finite() || !y1.is_finite() {
+            return Err("selection is too large".to_owned());
+        }
+        let size = self.editor.size();
+        let mut mask = SelectionMask::new(size.width, size.height);
+        mask.select_rect(
+            x.round() as i32,
+            y.round() as i32,
+            x1.round() as i32,
+            y1.round() as i32,
+        );
+        let selected = !mask.is_empty();
+        if selected {
+            self.selection = Some(mask);
+        } else {
+            self.selection = None;
+        }
+        Ok(selected)
+    }
+
+    /// Erase selected pixels on the active layer and record one undo step.
+    pub fn clear_selection(&mut self) -> Result<Frame, String> {
+        let Some(mask) = self.selection.take() else {
+            return Err("no selection".to_owned());
+        };
+        let before = self.pixels.clone();
+        if let Some(id) = self.editor.active_layer_id()
+            && let Some(surface) = self.pixels.get(id).cloned()
+        {
+            let mut surface = surface;
+            for y in 0..mask.height() as i32 {
+                for x in 0..mask.width() as i32 {
+                    if mask.get(x, y).unwrap_or(0) > 0 {
+                        surface.set(x, y, Color::TRANSPARENT);
+                    }
+                }
+            }
+            self.pixels.set(id, surface);
+            self.record_stroke(before);
+        }
+        Ok(self.frame())
     }
 }
 
@@ -436,5 +542,150 @@ mod tests {
         let session = session();
         let bytes = session.export_png().expect("png");
         assert_eq!(&bytes[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
+    }
+
+    #[test]
+    fn selection_mask_selects_and_reports_bounds() {
+        let mut mask = SelectionMask::new(4, 4);
+        mask.select_rect(1, 1, 2, 2);
+        assert_eq!(mask.bounds(), Some((1, 1, 2, 2)));
+        assert_eq!(mask.get(1, 1), Some(255));
+        assert_eq!(mask.get(2, 2), Some(255));
+        assert_eq!(mask.get(0, 1), Some(0));
+        assert!(!mask.is_empty());
+    }
+
+    #[test]
+    fn select_rect_validates_and_stores_a_mask() {
+        let mut session = session();
+        assert!(session.select_rect(0.0, 0.0, 1.0, 1.0).expect("select"));
+        let selection = session.selection().expect("selection");
+        assert_eq!(selection.bounds(), Some((0, 0, 1, 1)));
+        for (x, y, w, h) in [
+            (f32::NAN, 0.0, 1.0, 1.0),
+            (0.0, 0.0, -1.0, 1.0),
+            (0.0, 0.0, 1.0, 0.0),
+        ] {
+            assert!(session.select_rect(x, y, w, h).is_err());
+        }
+    }
+
+    #[test]
+    fn clear_selection_clears_only_selected_pixels_and_undo_redo() {
+        let mut session = session();
+        session
+            .apply_stroke(
+                vec![
+                    StrokePointInput {
+                        x: 0.0,
+                        y: 0.0,
+                        pressure: 1.0,
+                    },
+                    StrokePointInput {
+                        x: 3.0,
+                        y: 0.0,
+                        pressure: 1.0,
+                    },
+                ],
+                brush(),
+            )
+            .expect("stroke");
+        session.select_rect(0.0, 0.0, 1.0, 1.0).expect("select");
+        let cleared = session.clear_selection().expect("clear selection");
+        assert!(session.selection().is_none());
+        let alpha_at = |frame: &Frame, x: usize, y: usize| {
+            frame.pixels[(y * frame.width as usize + x) * 4 + 3]
+        };
+        assert_eq!(alpha_at(&cleared, 0, 0), 0);
+        assert!(
+            alpha_at(&cleared, 3, 0) > 0,
+            "outside selection stays painted"
+        );
+        let undone = session.undo();
+        assert!(undone.changed);
+        assert!(alpha_at(&undone.frame, 0, 0) > 0);
+        let redone = session.redo();
+        assert!(redone.changed);
+        assert_eq!(alpha_at(&redone.frame, 0, 0), 0);
+        assert!(
+            session.selection().is_none(),
+            "undo/redo keep selection as-is"
+        );
+    }
+
+    #[test]
+    fn clear_selection_rejects_missing_selection() {
+        let mut session = session();
+        assert_eq!(
+            session.clear_selection().err().as_deref(),
+            Some("no selection")
+        );
+    }
+
+    #[test]
+    fn new_document_and_clear_layer_reset_selection() {
+        let mut session = session();
+        session.select_rect(0.0, 0.0, 1.0, 1.0).expect("select");
+        session.clear_active_layer();
+        assert!(session.selection().is_none());
+        session.select_rect(0.0, 0.0, 1.0, 1.0).expect("select");
+        session = EngineSession::new(4, 4, "fresh");
+        assert!(session.selection().is_none());
+
+        // Undo/redo leave any selection in place.
+        session
+            .apply_stroke(
+                vec![StrokePointInput {
+                    x: 1.0,
+                    y: 1.0,
+                    pressure: 1.0,
+                }],
+                brush(),
+            )
+            .expect("stroke");
+        session.select_rect(0.0, 0.0, 1.0, 1.0).expect("select");
+        session.undo();
+        assert!(session.selection().is_some());
+        session.redo();
+        assert!(session.selection().is_some());
+    }
+
+    #[test]
+    fn project_round_trip_preserves_document_pixels_and_selection() {
+        let mut session = session();
+        session
+            .apply_stroke(
+                vec![StrokePointInput {
+                    x: 1.0,
+                    y: 1.0,
+                    pressure: 1.0,
+                }],
+                brush(),
+            )
+            .expect("stroke");
+        session.select_rect(1.0, 1.0, 1.0, 1.0).expect("select");
+        let project = session.snapshot_project();
+        let bytes = save_project(&project).expect("save");
+        let loaded = load_project(&bytes).expect("load");
+        let mut restored = EngineSession::restore_project(loaded);
+        assert_eq!(restored.info().width, 4);
+        assert_eq!(restored.info().height, 4);
+        assert_eq!(restored.frame(), session.frame());
+        assert_eq!(restored.selection(), session.selection());
+        assert!(restored.selection().is_some());
+
+        // Playback after restore still has working history.
+        let stroke = restored
+            .apply_stroke(
+                vec![StrokePointInput {
+                    x: 2.0,
+                    y: 2.0,
+                    pressure: 1.0,
+                }],
+                brush(),
+            )
+            .expect("stroke after restore");
+        assert!(stroke.pixels.iter().any(|byte| *byte > 0));
+        assert!(restored.undo().changed);
     }
 }

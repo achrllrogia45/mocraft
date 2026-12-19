@@ -4,7 +4,7 @@ mod settings;
 
 use crate::engine::{
     BrushInput, DEFAULT_HEIGHT, DEFAULT_WIDTH, DocumentInfo, EngineState, Frame, HistoryFrame,
-    StrokePointInput, validate_dimension,
+    LoadResult, StrokePointInput, validate_dimension,
 };
 
 #[tauri::command]
@@ -57,6 +57,41 @@ fn export_png(state: tauri::State<'_, EngineState>) -> Result<Vec<u8>, String> {
     state.0.lock().map_err(|e| e.to_string())?.export_png()
 }
 
+#[tauri::command]
+fn export_project(state: tauri::State<'_, EngineState>) -> Result<Vec<u8>, String> {
+    state.0.lock().map_err(|e| e.to_string())?.export_project()
+}
+
+#[tauri::command]
+fn import_project(
+    state: tauri::State<'_, EngineState>,
+    bytes: Vec<u8>,
+) -> Result<LoadResult, String> {
+    let (session, result) = engine::EngineSession::import_project(&bytes)?;
+    *state.0.lock().map_err(|e| e.to_string())? = session;
+    Ok(result)
+}
+
+#[tauri::command]
+fn select_rect(
+    state: tauri::State<'_, EngineState>,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+) -> Result<bool, String> {
+    state
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .select_rect(x, y, width, height)
+}
+
+#[tauri::command]
+fn clear_selection(state: tauri::State<'_, EngineState>) -> Result<Frame, String> {
+    state.0.lock().map_err(|e| e.to_string())?.clear_selection()
+}
+
 pub fn run() {
     let engine = EngineState(std::sync::Mutex::new(engine::EngineSession::new(
         DEFAULT_WIDTH,
@@ -80,6 +115,10 @@ pub fn run() {
             redo,
             clear_active_layer,
             export_png,
+            export_project,
+            import_project,
+            select_rect,
+            clear_selection,
         ])
         .run(tauri::generate_context!())
         .expect("error while running mocraft");
