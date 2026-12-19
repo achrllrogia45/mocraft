@@ -26,6 +26,30 @@ const state = {
 
 const paper = "#f6f2e9";
 
+// Bound once at load; absent in plain browsers, where the JS canvas path is the whole engine.
+const invoke = (() => {
+  const tauri = window.__TAURI__;
+  const fn = tauri && ((tauri.core && tauri.core.invoke) || tauri.invoke);
+  return typeof fn === "function" ? fn.bind(tauri.core || tauri) : null;
+})();
+let engineReady = false; // true only after new_document succeeds
+let loadingSettings = false;
+const samples = [];
+
+function call(command, args) {
+  return invoke ? invoke(command, args) : Promise.reject(new Error("no runtime"));
+}
+
+// Rust returns full RGBA frames; paint wholesale so the visible canvas mirrors engine state.
+function paintFrame(result) {
+  if (!result || !Array.isArray(result.pixels)) throw new Error("invalid frame");
+  const width = result.width || W;
+  const height = result.height || H;
+  const bytes = Uint8ClampedArray.from(result.pixels);
+  if (bytes.length !== width * height * 4) throw new Error("bad frame length");
+  ctx.putImageData(new ImageData(bytes, width, height), 0, 0);
+}
+
 function snapshot() {
   undoStack.push(ctx.getImageData(0, 0, W, H));
   if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
@@ -39,9 +63,17 @@ function restore(pixels) {
   announce("Restored");
 }
 
+// Engine checkpoints use null: the pixels live in Rust, not in a JS snapshot.
+function pushCheckpoint() {
+  undoStack.push(null);
+  if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+  redoStack.length = 0;
+  syncHistoryButtons();
+}
+
 function syncHistoryButtons() {
-  el("undo").disabled = undoStack.length === 0;
-  el("redo").disabled = redoStack.length === 0;
+  el("undo").disabled = !undoStack.length && !engineReady;
+  el("redo").disabled = !redoStack.length && !engineReady;
 }
 
 function announce(message) {
@@ -66,6 +98,7 @@ function setTool(tool) {
   el("eraser-tool").setAttribute("aria-pressed", String(!brush));
   el("tool-readout").textContent = brush ? "Brush" : "Eraser";
   announce(brush ? "Brush selected" : "Eraser selected");
+  persistSettings();
 }
 
 function setColor(color) {
@@ -77,6 +110,7 @@ function setColor(color) {
     swatch.setAttribute("aria-pressed", String(swatch.style.getPropertyValue("--swatch").trim() === color));
   });
   announce("Color " + color.toUpperCase());
+  persistSettings();
 }
 
 function strokeStyle() {
@@ -101,7 +135,13 @@ function begin(event) {
   state.pointerId = event.pointerId;
   state.last = pointFrom(event);
   state.pathLength = 0;
+  samples.length = 0;
+  samples.push(state.last);
   strokeStyle();
+
+  // Each stroke owns its path; the async Rust fallback must not draw a later stroke's path.
+  state.path = new Path2D();
+  state.path.moveTo(state.last.x, state.last.y);
   ctx.beginPath();
   ctx.moveTo(state.last.x, state.last.y);
   if (!state.dirty) {
@@ -118,36 +158,88 @@ function move(event) {
   const mid = { x: (state.last.x + next.x) / 2, y: (state.last.y + next.y) / 2 };
   ctx.quadraticCurveTo(state.last.x, state.last.y, mid.x, mid.y);
   ctx.lineTo(next.x, next.y);
+  state.path.quadraticCurveTo(state.last.x, state.last.y, mid.x, mid.y);
+  state.path.lineTo(next.x, next.y);
   state.pathLength += Math.hypot(next.x - state.last.x, next.y - state.last.y);
   state.last = next;
+  samples.push(next);
+}
+
+function hexRgba(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+}
+
+function engineStroke() {
+  const points = samples.map((p) => ({
+    x: p.x,
+    y: p.y,
+    pressure: Math.min(1, Math.max(0, Number.isFinite(p.pressure) ? p.pressure : 0.5)),
+  }));
+  const brush = {
+    radius: state.size / 2,
+    hardness: 1,
+    color: state.tool === "eraser" ? [246, 242, 233, 255] : hexRgba(state.color),
+    opacity: state.opacity / 100,
+    blend: state.tool === "eraser" ? "erase" : "normal",
+  };
+  return call("apply_stroke", { points, brush }).then((result) => {
+    paintFrame(result);
+    announce(state.tool === "eraser" ? "Erased with engine" : "Drawn with engine");
+  });
+}
+
+function jsStroke(path, wasTap, last, style, lineWidth, alpha) {
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = style;
+  ctx.lineWidth = lineWidth;
+  if (wasTap) {
+    // Zero-length tap: one dab, still a single composite at stroke opacity.
+    ctx.beginPath();
+    ctx.arc(last.x, last.y, lineWidth / 2, 0, Math.PI * 2);
+    ctx.fillStyle = style;
+    ctx.fill();
+  } else {
+    ctx.stroke(path);
+  }
+  ctx.globalAlpha = 1;
 }
 
 function end(event) {
   if (!state.drawing || (event && event.pointerId !== undefined && event.pointerId !== state.pointerId)) return;
-  const wasTap =
-    state.pathLength === undefined || state.pathLength === 0;
-  if (wasTap) {
-    // Zero-length tap: one dab, still a single composite at stroke opacity.
-    ctx.beginPath();
-    ctx.arc(state.last.x, state.last.y, ctx.lineWidth / 2, 0, Math.PI * 2);
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.fill();
-  } else {
-    ctx.stroke();
-  }
+  const wasTap = state.pathLength === 0;
+  const stroke = {
+    path: state.path,
+    last: state.last,
+    style: state.tool === "eraser" ? paper : state.color,
+    lineWidth: state.size * (state.tool === "eraser" ? 2 : 1),
+    alpha: state.opacity / 100,
+  };
+  const useEngine = engineReady;
   const id = state.pointerId;
   state.drawing = false;
-  state.pointerId = null;
+  state.pointerId = null; // guard against lostpointercapture re-entry
   state.last = null;
   state.pathLength = 0;
+  state.path = null;
   ctx.globalAlpha = 1;
   if (id !== null && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+
+  if (useEngine) {
+    // Only a successful Rust stroke advances history; the JS fallback never snapshots here.
+    engineStroke().then(pushCheckpoint).catch((error) => {
+      jsStroke(stroke.path, wasTap, stroke.last, stroke.style, stroke.lineWidth, stroke.alpha);
+      announce("Engine stroke failed, used local drawing: " + (error.message || error));
+    });
+  } else {
+    jsStroke(stroke.path, wasTap, stroke.last, stroke.style, stroke.lineWidth, stroke.alpha);
+  }
 }
 
 canvas.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 && event.pointerType === "mouse") return;
   event.preventDefault();
-  snapshot();
+  if (!engineReady) snapshot();
   begin(event);
 });
 canvas.addEventListener("pointermove", move);
@@ -174,6 +266,7 @@ el("size-input").addEventListener("input", (event) => {
   el("size-value").textContent = text;
   el("size-readout").textContent = text;
   announce("Brush size " + text);
+  persistSettings();
 });
 el("opacity-input").addEventListener("input", (event) => {
   state.opacity = Number(event.target.value);
@@ -181,22 +274,57 @@ el("opacity-input").addEventListener("input", (event) => {
   el("opacity-value").textContent = text;
   el("opacity-readout").textContent = text;
   announce("Opacity " + text);
+  persistSettings();
 });
 
+function historyResult(result, verb) {
+  if (!result || !Array.isArray(result.pixels)) throw new Error("invalid history frame");
+  paintFrame(result);
+  if (result.changed) {
+    if (verb === "undo") redoStack.push(null); else undoStack.push(null);
+  }
+  syncHistoryButtons();
+  announce(verb === "undo" ? "Undone" : "Redone");
+}
+
 function undo() {
-  if (state.drawing || !undoStack.length) return;
+  if (state.drawing || (!undoStack.length && !engineReady)) return;
+  if (engineReady) {
+    call("undo", {}).then((r) => historyResult(r, "undo")).catch((error) => {
+      announce("Engine undo failed: " + (error.message || error));
+    });
+    return;
+  }
   redoStack.push(ctx.getImageData(0, 0, W, H));
   restore(undoStack.pop());
 }
 
 function redo() {
-  if (state.drawing || !redoStack.length) return;
+  if (state.drawing || (!redoStack.length && !engineReady)) return;
+  if (engineReady) {
+    call("redo", {}).then((r) => historyResult(r, "redo")).catch((error) => {
+      announce("Engine redo failed: " + (error.message || error));
+    });
+    return;
+  }
   undoStack.push(ctx.getImageData(0, 0, W, H));
   restore(redoStack.pop());
 }
 
 function clear() {
-  if (state.drawing || !state.dirty) return;
+  if (state.drawing || (!state.dirty && !engineReady)) return;
+  if (engineReady) {
+    call("clear_active_layer", {}).then((result) => {
+      paintFrame(result);
+      pushCheckpoint();
+      hint.classList.remove("is-hidden");
+      state.dirty = false;
+      announce("Layer cleared");
+    }).catch((error) => {
+      announce("Engine clear failed: " + (error.message || error));
+    });
+    return;
+  }
   snapshot();
   ctx.globalAlpha = 1;
   ctx.fillStyle = paper;
@@ -206,20 +334,73 @@ function clear() {
   announce("Canvas cleared");
 }
 
+function currentSettings() {
+  return {
+    title: el("doc-title").value,
+    tool: state.tool,
+    color: state.color,
+    size: state.size,
+    opacity: state.opacity / 100,
+    windowWidth: window.innerWidth,
+    windowHeight: window.innerHeight,
+  };
+}
+
+function persistSettings() {
+  if (invoke && !loadingSettings) call("set_settings", { settings: currentSettings() }).catch(() => {});
+}
+
+function applySettings(settings) {
+  if (!settings || typeof settings !== "object") return;
+  if (typeof settings.title === "string" && settings.title) el("doc-title").value = settings.title;
+  if (settings.tool === "brush" || settings.tool === "eraser") setTool(settings.tool);
+  if (typeof settings.color === "string" && /^#[0-9a-f]{6}$/i.test(settings.color)) setColor(settings.color);
+  if (Number.isFinite(settings.size)) {
+    const size = Math.min(64, Math.max(1, Math.round(settings.size)));
+    state.size = size;
+    el("size-input").value = String(size);
+    el("size-value").textContent = size + " px";
+    el("size-readout").textContent = size + " px";
+  }
+  if (Number.isFinite(settings.opacity)) {
+    // Range step is 5; snap to a value the slider can actually display.
+    state.opacity = Math.min(100, Math.max(5, Math.round(settings.opacity * 20) * 5));
+    el("opacity-input").value = String(state.opacity);
+    el("opacity-value").textContent = state.opacity + "%";
+    el("opacity-readout").textContent = state.opacity + "%";
+  }
+}
+
 function save() {
   const title = el("doc-title").value.trim() || "untitled";
   const name = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "painting";
-  const link = document.createElement("a");
-  link.download = name + ".png";
-  link.href = canvas.toDataURL("image/png");
-  link.click();
-  announce("Saved " + link.download);
+  const download = (href, revoke) => {
+    const link = document.createElement("a");
+    link.download = name + ".png";
+    link.href = href;
+    link.click();
+    if (revoke) setTimeout(() => URL.revokeObjectURL(href), 1000);
+    announce("Saved " + link.download);
+  };
+  if (engineReady) {
+    call("export_png", {}).then((bytes) => {
+      if (!Array.isArray(bytes)) throw new Error("invalid PNG bytes");
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: "image/png" }));
+      download(url, true);
+    }).catch((error) => {
+      announce("Engine export failed, used local PNG: " + (error.message || error));
+      download(canvas.toDataURL("image/png"), false);
+    });
+    return;
+  }
+  download(canvas.toDataURL("image/png"), false);
 }
 
 el("undo").addEventListener("click", undo);
 el("redo").addEventListener("click", redo);
 el("clear").addEventListener("click", clear);
 el("save").addEventListener("click", save);
+el("doc-title").addEventListener("change", persistSettings);
 
 document.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLInputElement && event.target.type === "text") return;
@@ -242,3 +423,20 @@ document.addEventListener("keydown", (event) => {
 
 setupSurface();
 setColor(state.color);
+
+if (invoke) {
+  loadingSettings = true;
+  call("get_settings", {}).then(applySettings).catch(() => {}).then(() => { loadingSettings = false; });
+  const title = el("doc-title").value.trim() || "Untitled painting";
+  call("new_document", { width: W, height: H, title })
+    .then((doc) => {
+      engineReady = true;
+      if (Number.isFinite(doc.width) && Number.isFinite(doc.height)) {
+        el("doc-size").textContent = doc.width + " × " + doc.height;
+      }
+      announce("Engine ready: " + title);
+    })
+    .catch((error) => announce("Engine unavailable, using local drawing: " + (error.message || error)));
+} else {
+  announce("Local drawing mode");
+}
