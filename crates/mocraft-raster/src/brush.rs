@@ -120,6 +120,12 @@ pub fn draw_stroke(surface: &mut Surface, brush: &Brush, points: &[StrokePoint],
             previous = Some((point.position, pressure));
             continue;
         };
+        // Zero-pressure samples carry no paint; skip the segment instead of
+        // scheduling a near-infinite number of no-op dabs.
+        if pressure <= 0.0 && start_pressure <= 0.0 {
+            previous = Some((point.position, pressure));
+            continue;
+        }
         let dx = point.position.x - start.x;
         let dy = point.position.y - start.y;
         let distance = (dx * dx + dy * dy).sqrt();
@@ -291,5 +297,17 @@ mod tests {
         };
         stamp_dab(&mut surface, &brush, Point::new(0.0, 0.0), 1.0);
         assert_eq!(surface.get(0, 0).unwrap().a, 48);
+    }
+
+    #[test]
+    fn zero_pressure_stroke_terminates() {
+        let mut surface = Surface::new(32, 8);
+        let brush = hard_brush();
+        let points = [
+            StrokePoint::with_pressure(2.0, 4.0, 0.0),
+            StrokePoint::with_pressure(28.0, 4.0, 0.0),
+        ];
+        draw_stroke(&mut surface, &brush, &points, 1.0);
+        assert_eq!(surface.get(16, 4).unwrap().a, 0);
     }
 }

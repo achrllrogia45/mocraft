@@ -20,6 +20,7 @@ const state = {
   drawing: false,
   pointerId: null,
   last: null,
+  pathLength: 0,
   dirty: false,
 };
 
@@ -94,18 +95,15 @@ function pointFrom(event) {
 }
 
 function begin(event) {
+  if (state.drawing) end({ pointerId: state.pointerId });
   canvas.setPointerCapture(event.pointerId);
   state.drawing = true;
   state.pointerId = event.pointerId;
   state.last = pointFrom(event);
+  state.pathLength = 0;
   strokeStyle();
-  // A tap without movement still leaves a mark.
-  ctx.globalAlpha = (state.opacity / 100) * (0.5 + state.last.pressure * 0.5);
   ctx.beginPath();
-  ctx.arc(state.last.x, state.last.y, ctx.lineWidth / 2, 0, Math.PI * 2);
-  ctx.fillStyle = ctx.strokeStyle;
-  ctx.fill();
-  ctx.globalAlpha = state.opacity / 100;
+  ctx.moveTo(state.last.x, state.last.y);
   if (!state.dirty) {
     state.dirty = true;
     hint.classList.add("is-hidden");
@@ -116,23 +114,34 @@ function begin(event) {
 function move(event) {
   if (!state.drawing || event.pointerId !== state.pointerId) return;
   const next = pointFrom(event);
-  // Quadratic midpoint smoothing: each segment curves through the last point.
+  // Append to the single stroke path; opacity is applied once at end().
   const mid = { x: (state.last.x + next.x) / 2, y: (state.last.y + next.y) / 2 };
-  ctx.beginPath();
-  ctx.moveTo(state.last.x, state.last.y);
   ctx.quadraticCurveTo(state.last.x, state.last.y, mid.x, mid.y);
   ctx.lineTo(next.x, next.y);
-  ctx.stroke();
+  state.pathLength += Math.hypot(next.x - state.last.x, next.y - state.last.y);
   state.last = next;
 }
 
 function end(event) {
-  if (!state.drawing || event.pointerId !== state.pointerId) return;
+  if (!state.drawing || (event && event.pointerId !== undefined && event.pointerId !== state.pointerId)) return;
+  const wasTap =
+    state.pathLength === undefined || state.pathLength === 0;
+  if (wasTap) {
+    // Zero-length tap: one dab, still a single composite at stroke opacity.
+    ctx.beginPath();
+    ctx.arc(state.last.x, state.last.y, ctx.lineWidth / 2, 0, Math.PI * 2);
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.fill();
+  } else {
+    ctx.stroke();
+  }
+  const id = state.pointerId;
   state.drawing = false;
   state.pointerId = null;
   state.last = null;
+  state.pathLength = 0;
   ctx.globalAlpha = 1;
-  if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+  if (id !== null && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
 }
 
 canvas.addEventListener("pointerdown", (event) => {
@@ -146,6 +155,9 @@ canvas.addEventListener("pointerup", end);
 canvas.addEventListener("pointercancel", end);
 canvas.addEventListener("lostpointercapture", (event) => {
   if (state.drawing) end(event);
+});
+window.addEventListener("blur", () => {
+  if (state.drawing) end({ pointerId: state.pointerId });
 });
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
