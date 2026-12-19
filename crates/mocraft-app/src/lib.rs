@@ -168,6 +168,12 @@ fn clear_selection(state: tauri::State<'_, EngineState>) -> Result<Frame, String
     state.0.lock().map_err(|e| e.to_string())?.clear_selection()
 }
 
+#[tauri::command]
+fn deselect(state: tauri::State<'_, EngineState>) -> Result<(), String> {
+    state.0.lock().map_err(|e| e.to_string())?.deselect();
+    Ok(())
+}
+
 pub fn run() {
     let engine = EngineState(std::sync::Mutex::new(engine::EngineSession::new(
         DEFAULT_WIDTH,
@@ -203,6 +209,7 @@ pub fn run() {
             import_project,
             select_rect,
             clear_selection,
+            deselect,
         ])
         .run(tauri::generate_context!())
         .expect("error while running mocraft");

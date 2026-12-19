@@ -264,7 +264,10 @@ function setTool(tool, quiet = false) {
     el(name + "-tool").classList.toggle("is-active", active);
     el(name + "-tool").setAttribute("aria-pressed", String(active));
   }
-  if (tool !== "select") setSelection(null);
+  if (tool !== "select") {
+    if (state.selection && invoke) call("deselect", {}).catch(() => {});
+    setSelection(null);
+  }
   canvas.style.cursor = tool === "select" ? "cell" : "crosshair";
   el("tool-readout").textContent = tool[0].toUpperCase() + tool.slice(1);
   if (!quiet) {
@@ -407,19 +410,28 @@ function end(event) {
   if (useEngine) {
     const payload = strokePayload();
     enginePending += 1;
-    enqueueEngine(() => engineStroke(payload).then(pushCheckpoint))
-      .catch((error) => {
+    const run = engineQueue.then(async () => {
+      try {
+        if (!engineReady) throw new Error("engine switched to local drawing");
+        await engineStroke(payload);
+        pushCheckpoint();
+      } catch (error) {
+        const hadEngine = engineReady;
         engineReady = false;
-        undoStack.length = 0;
-        redoStack.length = 0;
+        if (hadEngine) {
+          undoStack.length = 0;
+          redoStack.length = 0;
+          layerHistory.length = 0;
+        }
         snapshot();
         jsStroke(stroke.path, wasTap, stroke.last, stroke.style, stroke.lineWidth, stroke.alpha);
         announce("Engine stroke failed, switched to local drawing: " + (error.message || error));
-      })
-      .finally(() => {
+      } finally {
         enginePending -= 1;
         syncHistoryButtons();
-      });
+      }
+    });
+    engineQueue = run.catch(() => {});
   } else {
     jsStroke(stroke.path, wasTap, stroke.last, stroke.style, stroke.lineWidth, stroke.alpha);
   }
@@ -558,6 +570,7 @@ function clear() {
       pushCheckpoint();
       hint.classList.remove("is-hidden");
       state.dirty = false;
+      setSelection(null);
       announce("Layer cleared");
     }).catch((error) => {
       announce("Engine clear failed: " + (error.message || error));
@@ -570,6 +583,7 @@ function clear() {
   ctx.fillRect(0, 0, W, H);
   hint.classList.remove("is-hidden");
   state.dirty = false;
+  setSelection(null);
   announce("Canvas cleared");
 }
 
@@ -637,6 +651,9 @@ function openProject() {
     if (result.title) el("doc-title").value = result.title;
     undoStack.length = 0;
     redoStack.length = 0;
+    layerHistory.length = 0;
+    hint.classList.add("is-hidden");
+    state.dirty = true;
     engineReady = true;
     syncHistoryButtons();
     setSelection(null);
