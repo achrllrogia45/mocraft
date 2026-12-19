@@ -156,11 +156,11 @@ pub async fn pick_open_path(
     })
     .await
     .map_err(|e| e.to_string())?;
-    if let Some(ref path) = choice {
-        if let Ok(canonical) = fs::canonicalize(path) {
-            let mut set = picked.0.lock().map_err(|e| e.to_string())?;
-            set.insert(canonical);
-        }
+    if let Some(ref path) = choice
+        && let Ok(canonical) = fs::canonicalize(path)
+    {
+        let mut set = picked.0.lock().map_err(|e| e.to_string())?;
+        set.insert(canonical);
     }
     Ok(choice)
 }
@@ -178,11 +178,11 @@ pub async fn pick_save_path(
     })
     .await
     .map_err(|e| e.to_string())?;
-    if let Some(ref path) = choice {
-        if let Ok(canonical) = canonical_for_check(path, true) {
-            let mut set = picked.0.lock().map_err(|e| e.to_string())?;
-            set.insert(canonical);
-        }
+    if let Some(ref path) = choice
+        && let Ok(canonical) = canonical_for_check(path, true)
+    {
+        let mut set = picked.0.lock().map_err(|e| e.to_string())?;
+        set.insert(canonical);
     }
     Ok(choice)
 }

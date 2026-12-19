@@ -290,14 +290,6 @@ fn validate_brush(brush: BrushInput) -> Result<Brush, String> {
     })
 }
 
-fn validate_dimension(value: u32) -> Result<u32, String> {
-    if value > MAX_DIMENSION {
-        Err(format!("document dimension exceeds {MAX_DIMENSION}"))
-    } else {
-        Ok(value)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,7 +332,7 @@ mod tests {
             .expect("stroke");
         assert_eq!((frame.width, frame.height), (4, 3));
         assert_eq!(frame.pixels.len(), 4 * 3 * 4);
-        let alpha = frame.pixels[(1 * 4 + 1) * 4 + 3];
+        let alpha = frame.pixels[23];
         assert!(alpha > 0, "center pixel should have paint, got {alpha}");
     }
 
@@ -370,7 +362,7 @@ mod tests {
                 },
             )
             .expect("erase");
-        assert_eq!(frame.pixels[(1 * 4 + 1) * 4 + 3], 0);
+        assert_eq!(frame.pixels[23], 0);
     }
 
     #[test]
