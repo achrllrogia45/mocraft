@@ -14,36 +14,9 @@ pub fn blend_pixel(mode: BlendMode, dst: Color, src: Color, opacity: f32) -> Col
     let da = u16::from(dst.a);
     match mode {
         BlendMode::Normal => source_over(dst, src, sa, da),
-        BlendMode::Multiply | BlendMode::Screen => {
-            // Separable modes only affect color where source and destination
-            // coverage overlap; outside the destination they fall back to src.
-            if da == 0 {
-                return Color::rgba(src.r, src.g, src.b, sa as u8);
-            }
-            let (r, g, b) = match mode {
-                BlendMode::Multiply => (
-                    mul_channel(src.r, dst.r),
-                    mul_channel(src.g, dst.g),
-                    mul_channel(src.b, dst.b),
-                ),
-                _ => (
-                    screen_channel(src.r, dst.r),
-                    screen_channel(src.g, dst.g),
-                    screen_channel(src.b, dst.b),
-                ),
-            };
-            // Weight the blended color by overlapping coverage (sa*da), then
-            // composite over dst so non-overlapping source coverage keeps src.
-            let overlap = (u32::from(sa) * u32::from(da) + 127) / 255;
-            let cover = Color::rgba(r, g, b, overlap.min(255) as u8);
-            let covered = source_over(dst, cover, overlap as u16, da);
-            // Remainder of the source outside destination coverage.
-            let rest_alpha = sa.saturating_sub(overlap as u16);
-            let rest = Color::rgba(src.r, src.g, src.b, rest_alpha as u8);
-            source_over(covered, rest, rest_alpha, u16::from(covered.a))
-        }
+        BlendMode::Multiply | BlendMode::Screen => blended_over(mode, dst, src, sa, da),
         BlendMode::Erase => {
-            let oa = da * (255 - sa) / 255;
+            let oa = (da * (255 - sa) + 127) / 255;
             if oa == 0 {
                 return Color::TRANSPARENT;
             }
@@ -64,12 +37,40 @@ fn source_over(dst: Color, src: Color, sa: u16, da: u16) -> Color {
     Color::rgba(r, g, b, oa as u8)
 }
 
+// Separable blend (W3C compositing): source-over coverage with blend applied
+// only where source and destination overlap; alpha computed once.
+fn blended_over(mode: BlendMode, dst: Color, src: Color, sa: u16, da: u16) -> Color {
+    let ia = 255 - sa;
+    let oa = sa + (da * ia + 127) / 255;
+    if oa == 0 {
+        return Color::TRANSPARENT;
+    }
+    let blend = |s: u8, d: u8| match mode {
+        BlendMode::Multiply => mul_channel(s, d),
+        BlendMode::Screen => screen_channel(s, d),
+        _ => s,
+    };
+    let r = blended_channel(src.r, dst.r, sa, da, ia, blend(src.r, dst.r), oa);
+    let g = blended_channel(src.g, dst.g, sa, da, ia, blend(src.g, dst.g), oa);
+    let b = blended_channel(src.b, dst.b, sa, da, ia, blend(src.b, dst.b), oa);
+    Color::rgba(r, g, b, oa as u8)
+}
+
+fn blended_channel(s: u8, d: u8, sa: u16, da: u16, ia: u16, blended: u8, oa: u16) -> u8 {
+    let num = u32::from(s) * u32::from(sa) * u32::from(255 - da)
+        + u32::from(blended) * u32::from(sa) * u32::from(da)
+        + u32::from(d) * u32::from(da) * u32::from(ia);
+    let den = 255 * u32::from(oa);
+    ((num + den / 2) / den).min(255) as u8
+}
+
 fn mul_channel(s: u8, d: u8) -> u8 {
     ((u16::from(s) * u16::from(d) + 127) / 255) as u8
 }
 
 fn screen_channel(s: u8, d: u8) -> u8 {
-    (255 - u16::from(255 - s) * u16::from(255 - d) / 255) as u8
+    let inv = u16::from(255 - s) * u16::from(255 - d);
+    (255 - (inv + 127) / 255) as u8
 }
 
 // Straight-alpha source-over: (sRGB * a_s + dRGB * a_d * (1 - a_s)) / a_out.
@@ -82,7 +83,7 @@ fn channel(s: u8, sa: u16, d: u8, da: u16, ia: u16, oa: u16) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::{BlendMode, blend_pixel};
+    use super::{BlendMode, blend_pixel, screen_channel};
     use mocraft_core::Color;
 
     #[test]
@@ -220,5 +221,46 @@ mod tests {
         );
         assert!(got.a > 64 && got.a <= 160, "got {got:?}");
         assert!(got.r <= 200 && got.g <= 150 && got.b <= 200);
+    }
+
+    #[test]
+    fn screen_alpha_matches_source_over_on_partial_destination() {
+        let got = blend_pixel(
+            BlendMode::Screen,
+            Color::rgba(0, 0, 0, 64),
+            Color::rgba(255, 255, 255, 200),
+            1.0,
+        );
+        assert_eq!(got.a, 214);
+    }
+
+    #[test]
+    fn multiply_and_screen_keep_exact_source_over_alpha() {
+        let dst = Color::rgba(10, 20, 30, 64);
+        let src = Color::rgba(200, 100, 50, 128);
+        for mode in [BlendMode::Multiply, BlendMode::Screen] {
+            let got = blend_pixel(mode, dst, src, 1.0);
+            let expected = blend_pixel(BlendMode::Normal, dst, src, 1.0).a;
+            assert_eq!(got.a, expected);
+        }
+    }
+
+    #[test]
+    fn erase_and_screen_round_partial_coverage() {
+        assert_eq!(
+            blend_pixel(
+                BlendMode::Erase,
+                Color::rgba(0, 0, 0, 1),
+                Color::rgba(0, 0, 0, 1),
+                1.0
+            )
+            .a,
+            1
+        );
+        let white = Color::rgb(255, 255, 255);
+        assert_eq!(screen_channel(1, 255), 255);
+        assert_eq!(screen_channel(0, 0), 0);
+        let got = blend_pixel(BlendMode::Screen, Color::rgb(0, 0, 0), white, 1.0);
+        assert_eq!(got, white);
     }
 }
