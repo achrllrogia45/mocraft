@@ -986,6 +986,16 @@ mod tests {
                 "redo restores state and pixels"
             );
         }
+        let visible = session
+            .layers_result()
+            .layers
+            .iter()
+            .find(|layer| layer.visible)
+            .expect("visible layer")
+            .id;
+        session
+            .set_active_layer(visible)
+            .expect("activate visible layer");
         let active = session.info().active_layer_id;
         paint(&mut session, 3.0);
         let after_failures = session.layers_result();
