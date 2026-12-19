@@ -1,4 +1,5 @@
 //! Bounded undo/redo history via document snapshots.
+//! shortcut: full snapshots, upgrade when layers own pixel buffers.
 
 use std::collections::VecDeque;
 
