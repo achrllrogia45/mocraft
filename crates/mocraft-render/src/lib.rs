@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use mocraft_core::{BlendMode, Document, LayerId, Size};
+use mocraft_core::{Document, LayerId, Size};
 use mocraft_raster::Surface;
 
 /// Pixel surfaces keyed by layer id.
@@ -182,12 +182,12 @@ mod tests {
 
     #[test]
     fn oversized_source_is_cropped_to_document_bounds() {
-        let mut doc = Document::new("doc", Size::new(2, 1));
+        let doc = Document::new("doc", Size::new(2, 1));
         let id = doc.active_layer_id().unwrap();
         let mut pixel_surface = surface_filled(3, 1, Color::WHITE);
         pixel_surface.set(2, 0, Color::rgb(255, 0, 0));
         let mut pixels = LayerPixels::new();
-        pixels.set(id, pixel_surface);
+        pixels.set(id, pixel_surface.clone());
 
         let composed = compose(&doc, &pixels);
         assert_eq!((composed.width(), composed.height()), (2, 1));
@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn undersized_source_covers_only_its_area() {
-        let mut doc = Document::new("doc", Size::new(2, 2));
+        let doc = Document::new("doc", Size::new(2, 2));
         let id = doc.active_layer_id().unwrap();
         let mut pixels = LayerPixels::new();
         pixels.set(id, surface_filled(1, 1, Color::WHITE));
