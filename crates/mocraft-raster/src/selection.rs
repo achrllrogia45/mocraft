@@ -3,6 +3,10 @@
 //! Coordinates follow the raster convention: the origin is the top-left pixel center and
 //! integer coordinates land on pixel centers. Shape methods clip to the mask and keep any
 //! coverage already selected; use [`SelectionMask::clear`] to start a fresh selection.
+//!
+//! Operations: [`SelectionMask::invert`] complements coverage, [`SelectionMask::grow`]
+//! dilates it with a Chebyshev-square maximum, and [`SelectionMask::feather`] applies a
+//! clipped box average. All three work in place over the full canvas.
 
 /// A selection mask storing coverage in `0..=255` (0 = outside).
 ///
@@ -132,6 +136,82 @@ impl SelectionMask {
                 if point_in_polygon(x as f32, y as f32, vertices) {
                     self.set(x, y, 255);
                 }
+            }
+        }
+    }
+
+    /// Complement every pixel's coverage (`255 - value`), keeping the canvas size.
+    pub fn invert(&mut self) {
+        for value in &mut self.pixels {
+            *value = 255 - *value;
+        }
+    }
+
+    /// Dilate coverage by `radius` within the canvas.
+    ///
+    /// Neighborhood is the Chebyshev square `±radius`: each output pixel takes the
+    /// maximum source coverage in that square. Radius zero is a no-op, edges clip,
+    /// and iteration is capped at `min(radius, max(width, height))` — that many
+    /// single-pixel steps reach every in-canvas pixel within the radius.
+    pub fn grow(&mut self, radius: u32) {
+        if radius == 0 || self.width == 0 || self.height == 0 {
+            return;
+        }
+        let steps = (radius as u64).min(self.width.max(self.height) as u64) as usize;
+        let (width, height) = (self.width as i64, self.height as i64);
+        for _ in 0..steps {
+            let source = self.pixels.clone();
+            for y in 0..self.height {
+                for x in 0..self.width {
+                    let (x, y) = (x as i64, y as i64);
+                    let nx0 = (-1i64).max(-x);
+                    let nx1 = 1i64.min(width - 1 - x);
+                    let ny0 = (-1i64).max(-y);
+                    let ny1 = 1i64.min(height - 1 - y);
+                    let mut best = 0;
+                    for ny in ny0..=ny1 {
+                        for nx in nx0..=nx1 {
+                            let i = ((y + ny) as usize) * self.width + (x + nx) as usize;
+                            best = best.max(source[i]);
+                        }
+                    }
+                    self.pixels[y as usize * self.width + x as usize] = best;
+                }
+            }
+        }
+    }
+
+    /// Soften coverage with a clipped box average over the Chebyshev square `±radius`.
+    ///
+    /// Radius zero is a no-op; edges clip the neighborhood. Radius is capped at 64 so
+    /// the straightforward `O(w*h*r²)` loop stays bounded. Each output is the rounded
+    /// sum of source values divided by the count (`+ count/2`, halves round up); a
+    /// temporary buffer prevents already-written values from chaining.
+    pub fn feather(&mut self, radius: u32) {
+        let radius = (radius.min(64) as usize) as i64;
+        if radius == 0 || self.width == 0 || self.height == 0 {
+            return;
+        }
+        let source = self.pixels.clone();
+        let (width, height) = (self.width as i64, self.height as i64);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let x = x as i64;
+                let y = y as i64;
+                let x0 = (-radius).max(-x);
+                let x1 = radius.min(width - 1 - x);
+                let y0 = (-radius).max(-y);
+                let y1 = radius.min(height - 1 - y);
+                let mut sum = 0u32;
+                let mut count = 0u32;
+                for ny in y + y0..=y + y1 {
+                    for nx in x + x0..=x + x1 {
+                        sum += source[ny as usize * self.width + nx as usize] as u32;
+                        count += 1;
+                    }
+                }
+                self.pixels[y as usize * self.width + x as usize] =
+                    ((sum + count / 2) / count) as u8;
             }
         }
     }
@@ -333,6 +413,138 @@ mod tests {
         b.set(1, 0, 200);
         a.intersect(&b);
         assert_eq!(grid(&a, 2, 1), vec![vec![20, 40]]);
+    }
+
+    #[test]
+    fn invert_complements_every_coverage_value() {
+        let mut mask = SelectionMask::new(3, 1);
+        mask.set(0, 0, 0);
+        mask.set(1, 0, 255);
+        mask.set(2, 0, 100);
+        mask.invert();
+        assert_eq!(grid(&mask, 3, 1), vec![vec![255, 0, 155]]);
+    }
+
+    #[test]
+    fn invert_twice_restores_original_coverage() {
+        let mut mask = SelectionMask::new(2, 2);
+        mask.select_rect(0, 0, 1, 1);
+        mask.set(1, 0, 73);
+        mask.set(0, 1, 1);
+        let original = mask.clone();
+        mask.invert();
+        mask.invert();
+        assert_eq!(mask, original);
+    }
+
+    #[test]
+    fn grow_expands_a_rect_by_radius_and_keeps_max_coverage() {
+        let mut mask = SelectionMask::new(5, 5);
+        mask.set(2, 2, 100);
+        mask.grow(1);
+        let expected = [
+            [0, 0, 0, 0, 0],
+            [0, 100, 100, 100, 0],
+            [0, 100, 100, 100, 0],
+            [0, 100, 100, 100, 0],
+            [0, 0, 0, 0, 0],
+        ];
+        for (y, row) in expected.iter().enumerate() {
+            for (x, value) in row.iter().enumerate() {
+                assert_eq!(mask.get(x as i32, y as i32), Some(*value), "at ({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
+    fn grow_clips_at_bounds_and_large_radius_fills_with_max_coverage() {
+        let mut mask = SelectionMask::new(4, 3);
+        mask.set(0, 0, 200);
+        mask.set(1, 1, 90);
+        mask.grow(100);
+        assert_eq!(grid(&mask, 4, 3), vec![vec![200; 4]; 3]);
+    }
+
+    #[test]
+    fn grow_with_zero_radius_is_a_no_op() {
+        let mut mask = SelectionMask::new(2, 2);
+        mask.set(0, 0, 50);
+        mask.set(1, 1, 200);
+        let original = mask.clone();
+        mask.grow(0);
+        assert_eq!(mask, original);
+    }
+
+    #[test]
+    fn feather_on_a_hard_edge_spreads_symmetrically_with_hand_checked_values() {
+        // Radius 1: a clipped 3x3 box average. The center cell averages three pixels
+        // (255/3 = 85); each end averages two (255/2 = 127.5, rounded up to 128).
+        let mut mask = SelectionMask::new(3, 1);
+        mask.set(1, 0, 255);
+        mask.feather(1);
+        assert_eq!(grid(&mask, 3, 1), vec![vec![128, 85, 128]]);
+    }
+
+    #[test]
+    fn feather_averages_all_neighbors_without_chaining() {
+        // Two 255 pixels in a 2x2 mask: every clipped 3x3 box covers all four pixels
+        // (510/4 = 127.5, rounded up to 128), so no pass may reuse written values.
+        let mut mask = SelectionMask::new(2, 2);
+        mask.set(0, 0, 255);
+        mask.set(1, 1, 255);
+        mask.feather(1);
+        assert_eq!(grid(&mask, 2, 2), vec![vec![128, 128], vec![128, 128]]);
+    }
+
+    #[test]
+    fn feather_with_zero_radius_is_a_no_op() {
+        let mut mask = SelectionMask::new(2, 2);
+        mask.set(0, 0, 50);
+        mask.set(1, 1, 200);
+        let original = mask.clone();
+        mask.feather(0);
+        assert_eq!(mask, original);
+    }
+
+    #[test]
+    fn ops_on_zero_dimension_masks_are_inert() {
+        for (w, h) in [(0, 3), (3, 0), (0, 0)] {
+            let mut mask = SelectionMask::new(w, h);
+            mask.invert();
+            mask.grow(10);
+            mask.feather(10);
+            assert_eq!((mask.width(), mask.height()), (w, h));
+            assert!(mask.is_empty());
+            assert_eq!(mask.bounds(), None);
+            assert_eq!(mask.get(0, 0), None);
+        }
+    }
+
+    #[test]
+    fn ops_at_u32_max_radius_terminate_without_overflow() {
+        let mut mask = SelectionMask::new(2, 2);
+        mask.set(1, 1, 128);
+        mask.grow(u32::MAX);
+        assert_eq!(grid(&mask, 2, 2), vec![vec![128; 2]; 2]);
+        mask.feather(u32::MAX);
+        assert_eq!(grid(&mask, 2, 2), vec![vec![128; 2]; 2]);
+    }
+
+    #[test]
+    fn grow_uses_interior_neighborhood_not_canvas_origin() {
+        let mut mask = SelectionMask::new(5, 5);
+        mask.set(1, 1, 90);
+        mask.set(3, 3, 200);
+        mask.grow(1);
+        assert_eq!(mask.get(2, 2), Some(200));
+    }
+
+    #[test]
+    fn feather_is_symmetric_on_a_uniform_interior() {
+        let mut mask = SelectionMask::new(5, 3);
+        mask.select_rect(0, 0, 4, 2);
+        mask.feather(1);
+        assert_eq!(grid(&mask, 5, 3), vec![vec![255; 5]; 3]);
     }
 
     #[test]
