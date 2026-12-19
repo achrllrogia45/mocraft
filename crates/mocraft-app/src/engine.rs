@@ -18,7 +18,7 @@ const SPACING: f32 = 0.5;
 pub struct EngineState(pub Mutex<EngineSession>);
 
 /// One document with a pixel surface for its active layer.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct EngineSession {
     editor: Editor,
     pixels: LayerPixels,
@@ -390,10 +390,10 @@ mod tests {
         assert!(painted.pixels.iter().any(|byte| *byte > 0));
         let undone = session.undo();
         assert!(undone.changed);
-        assert!(undone.pixels.iter().all(|byte| *byte == 0));
+        assert!(undone.frame.pixels.iter().all(|byte| *byte == 0));
         let redone = session.redo();
         assert!(redone.changed);
-        assert_eq!(redone, painted);
+        assert_eq!(redone.frame, painted);
         assert!(!session.redo().changed);
         let cleared = session.clear_active_layer();
         assert!(cleared.pixels.iter().all(|byte| *byte == 0));

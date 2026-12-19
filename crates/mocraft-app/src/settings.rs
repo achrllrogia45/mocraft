@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn load_ignores_unknown_keys_and_uses_client_field_names() {
         let json = r##"{"title":"Sketch","size":12,"opacity":0.6,"color":"#22201e","tool":"eraser","windowWidth":1024,"windowHeight":768,"futureKey":true}"##;
-        let parsed: Settings = serde_json::from_slice(json).unwrap();
+        let parsed: Settings = serde_json::from_slice(json.as_bytes()).unwrap();
         assert_eq!(parsed.last_document_title, "Sketch");
         assert_eq!(parsed.brush_size, 12.0);
         assert_eq!(parsed.opacity, 0.6);
