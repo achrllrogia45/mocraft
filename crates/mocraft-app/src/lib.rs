@@ -4,7 +4,7 @@ mod settings;
 
 use crate::engine::{
     BrushInput, DEFAULT_HEIGHT, DEFAULT_WIDTH, DocumentInfo, EngineState, Frame, HistoryFrame,
-    MAX_DIMENSION, StrokePointInput,
+    StrokePointInput, validate_dimension,
 };
 
 #[tauri::command]
@@ -14,12 +14,9 @@ fn new_document(
     height: u32,
     title: String,
 ) -> Result<DocumentInfo, String> {
-    let width = if width == 0 { DEFAULT_WIDTH } else { width };
-    let height = if height == 0 { DEFAULT_HEIGHT } else { height };
+    let width = validate_dimension(if width == 0 { DEFAULT_WIDTH } else { width })?;
+    let height = validate_dimension(if height == 0 { DEFAULT_HEIGHT } else { height })?;
     let mut session = state.0.lock().map_err(|e| e.to_string())?;
-    if width > MAX_DIMENSION || height > MAX_DIMENSION {
-        return Err(format!("document dimension exceeds {MAX_DIMENSION}"));
-    }
     *session = engine::EngineSession::new(width, height, &title);
     Ok(session.info())
 }

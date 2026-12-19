@@ -290,6 +290,14 @@ fn validate_brush(brush: BrushInput) -> Result<Brush, String> {
     })
 }
 
+pub(crate) fn validate_dimension(value: u32) -> Result<u32, String> {
+    if value > MAX_DIMENSION {
+        Err(format!("document dimension exceeds {MAX_DIMENSION}"))
+    } else {
+        Ok(value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
