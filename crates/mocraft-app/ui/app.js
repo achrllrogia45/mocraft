@@ -80,17 +80,143 @@ function pushCheckpoint() {
   undoStack.push(null);
   if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
   redoStack.length = 0;
+  layerHistory.length = 0;
   syncHistoryButtons();
 }
 
 function syncHistoryButtons() {
-  el("undo").disabled = !undoStack.length && !engineReady;
-  el("redo").disabled = !redoStack.length && !engineReady;
+  const hasEngineHistory = undoStack.length > 0 || layerHistory.length > 0 || enginePending > 0;
+  el("undo").disabled = !hasEngineHistory && !engineReady;
+  el("redo").disabled = !redoStack.length && !enginePending && !engineReady;
 }
 
 function announce(message) {
   status.textContent = message;
   el("doc-state").textContent = message;
+}
+
+const layersList = el("layers-list");
+const layersNote = el("layers-note");
+const layerOpacity = el("layer-opacity");
+const layerBlend = el("layer-blend");
+const layerHistory = [];
+let layers = [];
+
+function disableLayers(message) {
+  layers = [];
+  layersList.replaceChildren();
+  el("layers-empty").hidden = true;
+  el("layers-count").textContent = "Layer count: unavailable";
+  el("layer-add").disabled = true;
+  el("layer-remove").disabled = true;
+  layerOpacity.disabled = true;
+  layerBlend.disabled = true;
+  layersNote.hidden = false;
+  layersNote.textContent = message;
+}
+
+function layerCommand(command, args) {
+  if (enginePending > 0 || state.drawing) {
+    announce("Finish the current stroke before changing layers");
+    return Promise.reject(new Error("stroke in progress"));
+  }
+  // Layer edits are Rust history entries; remember availability from the fresh frame.
+  const task = enqueueEngine(() => call(command, args)).then((result) => {
+    paintFrame(result.frame || result);
+    renderLayers(result.layers);
+    layerHistory.length = 0;
+    layerHistory.push(true);
+    syncHistoryButtons();
+    announce(command.replace(/_/g, " ") + " done");
+    return result;
+  });
+  return task;
+}
+
+function layerButton(command, layerId, disabled, title, svg) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = command.startsWith("move") ? "layer-move" : "layer-visibility";
+  button.dataset.command = command;
+  button.dataset.id = String(layerId);
+  button.title = title;
+  button.setAttribute("aria-label", title);
+  if (disabled) button.disabled = true;
+  button.innerHTML = svg;
+  return button;
+}
+
+const eyeSvg = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10s2.7-4.5 7.5-4.5 7.5 4.5 7.5 4.5-2.7 4.5-7.5 4.5S2.5 10 2.5 10Z"/><circle cx="10" cy="10" r="2.3"/><path class="eye-lid" d="M3 17 17 3"/></svg>';
+const upSvg = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12 5-5 5 5"/></svg>';
+const downSvg = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg>';
+
+function renderLayers(items) {
+  layers = Array.isArray(items) ? items.slice().reverse() : []; // document is bottom→top; panel is top→bottom
+  layersList.replaceChildren();
+  el("layers-empty").hidden = layers.length > 0;
+  el("layers-count").textContent = "Layer count: " + layers.length;
+  layersNote.hidden = true;
+  layersNote.textContent = "";
+  el("layer-add").disabled = false;
+  el("layer-remove").disabled = layers.length <= 1;
+  const active = layers.find((layer) => layer.active);
+  layerOpacity.disabled = !active;
+  layerBlend.disabled = !active;
+  if (active) {
+    const percent = Math.round(Number(active.opacity) * 100);
+    layerOpacity.value = String(percent);
+    el("layer-opacity-value").textContent = percent + "%";
+    layerBlend.value = String(active.blend).toLowerCase();
+  }
+  for (const layer of layers) {
+    const row = document.createElement("li");
+    row.className = "layer-row" + (layer.active ? " is-active" : "");
+
+    const name = document.createElement("div");
+    name.className = "layer-name";
+    if (layer.active) {
+      const tag = document.createElement("span");
+      tag.className = "layer-active-tag";
+      tag.textContent = "Active";
+      name.append(tag);
+    }
+    const text = document.createElement("span");
+    text.textContent = layer.name;
+    name.append(text);
+
+    const move = document.createElement("div");
+    move.className = "layer-move-group";
+    // Position is bottom→top; the panel shows top→bottom.
+    const index = indexOfLayer(layer);
+    move.append(
+      layerButton("move_up", layer.id, index === layers.length - 1, "Move layer up", upSvg),
+      layerButton("move_down", layer.id, index === 0, "Move layer down", downSvg)
+    );
+
+    const meta = document.createElement("div");
+    meta.className = "layer-meta";
+    meta.textContent = Math.round(Number(layer.opacity) * 100) + "% · " + String(layer.blend).toLowerCase();
+
+    row.append(name, move, meta);
+    name.setAttribute("role", "button");
+    name.setAttribute("tabindex", "0");
+    name.setAttribute("aria-label", (layer.active ? "Active layer " : "Activate layer ") + layer.name);
+    const activate = () => {
+      if (!layer.active) layerCommand("set_active_layer", { id: layer.id }).catch(() => {});
+    };
+    name.addEventListener("click", activate);
+    name.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); }
+    });
+    row.prepend(layerButton("visibility", layer.id, false,
+      layer.visible ? "Hide layer " + layer.name : "Show layer " + layer.name, eyeSvg));
+    row.querySelector(".layer-visibility").setAttribute("aria-pressed", String(layer.visible));
+    layersList.append(row);
+  }
+}
+
+function indexOfLayer(layer) {
+  return layers.findIndex((item) => item.id === layer.id);
 }
 
 const selectionOverlay = el("selection-overlay");
@@ -109,6 +235,17 @@ function setSelection(rect) {
   selectionOverlay.style.height = (rect.height * screen.height / H) + "px";
   selectionOverlay.hidden = false;
   el("clear-selection").disabled = false;
+}
+
+function refreshLayers() {
+  if (!invoke) {
+    disableLayers("Layers require the app");
+    return Promise.resolve();
+  }
+  return call("list_layers", {}).then(renderLayers).catch((error) => {
+    disableLayers("Layers unavailable: " + (error.message || error));
+    announce("Layer list failed: " + (error.message || error));
+  });
 }
 
 function setupSurface() {
@@ -380,8 +517,10 @@ el("opacity-input").addEventListener("input", (event) => {
 function historyResult(result, verb) {
   if (!result || !Array.isArray(result.pixels)) throw new Error("invalid history frame");
   paintFrame(result);
+  refreshLayers().catch(() => {});
   if (result.changed) {
-    if (verb === "undo") redoStack.push(null); else undoStack.push(null);
+    if (verb === "undo") { redoStack.push(null); layerHistory.length = 0; }
+    else { undoStack.push(null); layerHistory.length = 0; }
   }
   syncHistoryButtons();
   announce(verb === "undo" ? "Undone" : "Redone");
@@ -501,6 +640,7 @@ function openProject() {
     engineReady = true;
     syncHistoryButtons();
     setSelection(null);
+    refreshLayers();
     announce("Opened " + (result.title || "project"));
   }).catch((error) => announce("Open failed: " + (error.message || error)));
 }
@@ -554,8 +694,46 @@ el("clear").addEventListener("click", clear);
 el("save").addEventListener("click", save);
 el("doc-title").addEventListener("change", persistSettings);
 
+layersList.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-command]");
+  if (!button || button.disabled) return;
+  event.stopPropagation();
+  const command = button.dataset.command;
+  const id = Number(button.dataset.id);
+  if (command === "visibility") {
+    layerCommand("set_layer_visible", { id, visible: button.getAttribute("aria-pressed") !== "true" }).catch(() => {});
+  } else if (command === "move_up" || command === "move_down") {
+    // Panel index counts from the top; Rust positions count from the bottom.
+    const index = layers.findIndex((layer) => layer.id === id);
+    const bottomIndex = layers.length - 1 - index;
+    const position = command === "move_up" ? bottomIndex + 1 : bottomIndex - 1;
+    layerCommand("reorder_layer", { id, position }).catch(() => {});
+  }
+});
+el("layer-add").addEventListener("click", () => {
+  const name = "Layer " + (layers.length + 1);
+  layerCommand("add_layer", { name }).catch(() => {});
+});
+el("layer-remove").addEventListener("click", () => {
+  const active = layers.find((layer) => layer.active);
+  if (!active) return;
+  layerCommand("remove_layer", { id: active.id }).catch(() => {});
+});
+layerOpacity.addEventListener("change", (event) => {
+  const active = layers.find((layer) => layer.active);
+  if (!active) return;
+  layerCommand("set_layer_opacity", { id: active.id, opacity: Number(event.target.value) / 100 })
+    .catch((error) => { layerOpacity.value = String(Math.round(active.opacity * 100)); announce("Opacity failed: " + (error.message || error)); });
+});
+layerBlend.addEventListener("change", (event) => {
+  const active = layers.find((layer) => layer.active);
+  if (!active) return;
+  layerCommand("set_layer_blend", { id: active.id, blend: event.target.value })
+    .catch((error) => { layerBlend.value = active.blend; announce("Blend failed: " + (error.message || error)); });
+});
+
 document.addEventListener("keydown", (event) => {
-  if (event.target instanceof HTMLInputElement && event.target.type === "text") return;
+  if (event.target.closest("input, select, textarea, [contenteditable='true']")) return;
   const mod = event.ctrlKey || event.metaKey;
   if (mod && event.key.toLowerCase() === "z") {
     event.preventDefault();
@@ -595,8 +773,10 @@ if (invoke) {
         el("doc-size").textContent = doc.width + " × " + doc.height;
       }
       announce("Engine ready: " + title);
+      refreshLayers();
     })
     .catch((error) => announce("Engine unavailable, using local drawing: " + (error.message || error)));
 } else {
+  disableLayers("Layers require the app");
   announce("Local drawing mode");
 }

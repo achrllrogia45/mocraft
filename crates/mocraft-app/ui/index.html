@@ -76,16 +76,43 @@
         </div>
       </nav>
 
-      <main class="stage">
-        <div class="sheet">
-          <canvas id="canvas" width="1280" height="800" aria-label="Painting canvas" aria-describedby="empty-hint" tabindex="0"></canvas>
-          <div id="selection-overlay" class="selection-overlay" aria-hidden="true" hidden></div>
-          <div id="empty-hint" class="empty-hint">
-            <span class="hint-rule"></span>
-            <p>Your canvas is ready</p>
-            <span class="hint-sub">Drag to draw · B brush · E eraser · S select</span>
+      <main class="workspace">
+        <section class="stage" aria-label="Canvas">
+          <div class="sheet">
+            <canvas id="canvas" width="1280" height="800" aria-label="Painting canvas" aria-describedby="empty-hint" tabindex="0"></canvas>
+            <div id="selection-overlay" class="selection-overlay" aria-hidden="true" hidden></div>
+            <div id="empty-hint" class="empty-hint">
+              <span class="hint-rule"></span>
+              <p>Your canvas is ready</p>
+              <span class="hint-sub">Drag to draw · B brush · E eraser · S select</span>
+            </div>
           </div>
-        </div>
+        </section>
+
+        <aside class="layers-panel" aria-labelledby="layers-title">
+          <div class="panel-head">
+            <h2 id="layers-title">Layers</h2>
+            <span id="layers-count" class="panel-count" aria-label="Layer count"><span class="sr-only">Layer count: </span>1</span>
+          </div>
+          <ol id="layers-list" class="layers-list" aria-label="Layers, top first"></ol>
+          <p id="layers-empty" class="panel-note" hidden>No layers in this document.</p>
+          <div class="panel-actions">
+            <button id="layer-add" class="action-button" type="button" title="Add a new layer above the active layer">Add layer</button>
+            <button id="layer-remove" class="action-button" type="button" aria-label="Remove active layer" disabled title="Remove the active layer">Remove</button>
+          </div>
+          <div class="panel-controls">
+            <label class="layer-field" for="layer-opacity">Opacity <output id="layer-opacity-value" for="layer-opacity">100%</output></label>
+            <input id="layer-opacity" type="range" min="0" max="100" step="5" value="100" aria-label="Active layer opacity" />
+            <label class="layer-field" for="layer-blend">Blend mode</label>
+            <select id="layer-blend" aria-label="Active layer blend mode">
+              <option value="normal">Normal</option>
+              <option value="multiply">Multiply</option>
+              <option value="screen">Screen</option>
+              <option value="erase">Erase</option>
+            </select>
+          </div>
+          <p id="layers-note" class="panel-note">Layers require the app.</p>
+        </aside>
       </main>
 
       <footer class="statusbar">

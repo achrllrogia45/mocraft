@@ -4,7 +4,7 @@ mod settings;
 
 use crate::engine::{
     BrushInput, DEFAULT_HEIGHT, DEFAULT_WIDTH, DocumentInfo, EngineState, Frame, HistoryFrame,
-    LoadResult, StrokePointInput, validate_dimension,
+    LayerInfo, LayersResult, LoadResult, StrokePointInput, validate_dimension,
 };
 
 #[tauri::command]
@@ -19,6 +19,82 @@ fn new_document(
     let mut session = state.0.lock().map_err(|e| e.to_string())?;
     *session = engine::EngineSession::new(width, height, &title);
     Ok(session.info())
+}
+
+#[tauri::command]
+fn list_layers(state: tauri::State<'_, EngineState>) -> Result<Vec<LayerInfo>, String> {
+    Ok(state.0.lock().map_err(|e| e.to_string())?.list_layers())
+}
+
+#[tauri::command]
+fn add_layer(state: tauri::State<'_, EngineState>, name: String) -> Result<LayersResult, String> {
+    state.0.lock().map_err(|e| e.to_string())?.add_layer(name)
+}
+
+#[tauri::command]
+fn remove_layer(state: tauri::State<'_, EngineState>, id: u64) -> Result<LayersResult, String> {
+    state.0.lock().map_err(|e| e.to_string())?.remove_layer(id)
+}
+
+#[tauri::command]
+fn reorder_layer(
+    state: tauri::State<'_, EngineState>,
+    id: u64,
+    position: usize,
+) -> Result<LayersResult, String> {
+    state
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .reorder_layer(id, position)
+}
+
+#[tauri::command]
+fn set_layer_visible(
+    state: tauri::State<'_, EngineState>,
+    id: u64,
+    visible: bool,
+) -> Result<LayersResult, String> {
+    state
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .set_layer_visible(id, visible)
+}
+
+#[tauri::command]
+fn set_layer_opacity(
+    state: tauri::State<'_, EngineState>,
+    id: u64,
+    opacity: f32,
+) -> Result<LayersResult, String> {
+    state
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .set_layer_opacity(id, opacity)
+}
+
+#[tauri::command]
+fn set_layer_blend(
+    state: tauri::State<'_, EngineState>,
+    id: u64,
+    blend: String,
+) -> Result<LayersResult, String> {
+    state
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .set_layer_blend(id, &blend)
+}
+
+#[tauri::command]
+fn set_active_layer(state: tauri::State<'_, EngineState>, id: u64) -> Result<LayersResult, String> {
+    state
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .set_active_layer(id)
 }
 
 #[tauri::command]
@@ -110,6 +186,14 @@ pub fn run() {
             host::read_file_bytes,
             host::write_file_bytes,
             new_document,
+            list_layers,
+            add_layer,
+            remove_layer,
+            reorder_layer,
+            set_layer_visible,
+            set_layer_opacity,
+            set_layer_blend,
+            set_active_layer,
             apply_stroke,
             undo,
             redo,
