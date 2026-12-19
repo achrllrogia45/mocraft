@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use mocraft_core::{BlendMode as CoreBlendMode, Document, LayerId, Size};
-use mocraft_raster::{BlendMode as RasterBlendMode, Surface};
+use mocraft_core::{BlendMode, Document, LayerId, Size};
+use mocraft_raster::Surface;
 
 /// Pixel surfaces keyed by layer id.
 #[derive(Clone, Debug, Default)]
@@ -54,12 +54,7 @@ pub fn compose(document: &Document, pixels: &LayerPixels) -> Surface {
             continue;
         }
 
-        let mode = match layer.blend_mode() {
-            CoreBlendMode::Normal => RasterBlendMode::Normal,
-            CoreBlendMode::Multiply => RasterBlendMode::Multiply,
-            CoreBlendMode::Screen => RasterBlendMode::Screen,
-            CoreBlendMode::Erase => RasterBlendMode::Erase,
-        };
+        let mode = layer.blend_mode();
         let opacity = layer.opacity();
         let width = source.width().min(size.width);
         let height = source.height().min(size.height);
@@ -78,8 +73,8 @@ pub fn compose(document: &Document, pixels: &LayerPixels) -> Surface {
 
 #[cfg(test)]
 mod tests {
-    use mocraft_core::{BlendMode as CoreBlendMode, Color, Document, LayerId, Size};
-    use mocraft_raster::{BlendMode as RasterBlendMode, Surface};
+    use mocraft_core::{BlendMode, Color, Document, LayerId, Size};
+    use mocraft_raster::Surface;
 
     use crate::{LayerPixels, compose};
 
@@ -137,15 +132,15 @@ mod tests {
         let src = Color::rgb(100, 200, 255);
         let mut expected = Surface::new(1, 1);
         expected.set(0, 0, dst);
-        expected.blend(0, 0, src, RasterBlendMode::Multiply, 1.0);
+        expected.blend(0, 0, src, BlendMode::Multiply, 1.0);
         let multiply_expected = expected.get(0, 0).unwrap();
         expected.set(0, 0, dst);
-        expected.blend(0, 0, src, RasterBlendMode::Screen, 1.0);
+        expected.blend(0, 0, src, BlendMode::Screen, 1.0);
         let screen_expected = expected.get(0, 0).unwrap();
 
         for (core_mode, expected_color) in [
-            (CoreBlendMode::Multiply, multiply_expected),
-            (CoreBlendMode::Screen, screen_expected),
+            (BlendMode::Multiply, multiply_expected),
+            (BlendMode::Screen, screen_expected),
         ] {
             let mut doc = Document::new("doc", Size::new(1, 1));
             let bottom = doc.active_layer_id().unwrap();
@@ -164,7 +159,7 @@ mod tests {
         let mut doc = Document::new("doc", Size::new(1, 1));
         let bottom = doc.active_layer_id().unwrap();
         let top = doc.add_layer("top").unwrap();
-        doc.set_blend_mode(top, CoreBlendMode::Erase).unwrap();
+        doc.set_blend_mode(top, BlendMode::Erase).unwrap();
         let mut pixels = LayerPixels::new();
         pixels.set(bottom, surface_filled(1, 1, Color::WHITE));
         pixels.set(top, surface_filled(1, 1, Color::WHITE));
@@ -233,7 +228,7 @@ mod tests {
         let id = doc.active_layer_id().unwrap();
         let mut pixels = LayerPixels::new();
         pixels.set(id, surface_filled(1, 1, Color::rgba(10, 20, 30, 200)));
-        doc.set_blend_mode(id, CoreBlendMode::Screen).unwrap();
+        doc.set_blend_mode(id, BlendMode::Screen).unwrap();
         doc.set_layer_opacity(id, 0.7).unwrap();
 
         assert_eq!(compose(&doc, &pixels), compose(&doc, &pixels));
