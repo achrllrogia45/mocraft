@@ -422,6 +422,11 @@ impl EngineSession {
         self.selection.as_ref()
     }
 
+    /// Drop any active selection without changing pixels or history.
+    pub fn deselect(&mut self) {
+        self.selection = None;
+    }
+
     /// Select a rectangle in canvas-pixel coordinates (width/height must be positive).
     pub fn select_rect(&mut self, x: f32, y: f32, width: f32, height: f32) -> Result<bool, String> {
         let values = [x, y, width, height];

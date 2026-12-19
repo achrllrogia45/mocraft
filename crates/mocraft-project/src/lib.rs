@@ -29,6 +29,7 @@ const VERSION: u16 = 1;
 const MAX_STRINGS: usize = 1024;
 const MAX_LAYERS: u32 = 4096;
 const MAX_MASK_BYTES: usize = 64 * 1024 * 1024;
+const MAX_DIMENSION: u32 = 4096;
 /// Aggregate decoded layer pixels allowed per project load.
 const MAX_TOTAL_LAYER_PIXELS: u64 = MAX_PIXELS as u64;
 
@@ -187,7 +188,12 @@ fn push_string(out: &mut Vec<u8>, value: &str) -> Result<(), ProjectError> {
 
 fn checked_size(size: Size) -> Result<Size, ProjectError> {
     let pixels = u64::from(size.width) * u64::from(size.height);
-    if size.width == 0 || size.height == 0 || pixels > MAX_PIXELS as u64 {
+    if size.width == 0
+        || size.height == 0
+        || size.width > MAX_DIMENSION
+        || size.height > MAX_DIMENSION
+        || pixels > MAX_PIXELS as u64
+    {
         return Err(ProjectError::Malformed("invalid canvas size"));
     }
     Ok(size)
