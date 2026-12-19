@@ -321,4 +321,12 @@ fn project_error_implements_std_error() {
     assert_error::<ProjectError>();
     let msg = ProjectError::UnsupportedVersion(7).to_string();
     assert!(msg.contains('7'), "{msg}");
+
+    #[test]
+    fn aggregate_layer_pixel_budget_is_enforced() {
+        let project = two_layer_project();
+        let bytes = save_project(&project).unwrap();
+        assert!(load_project_limited(&bytes, 3).is_err());
+        assert!(load_project_limited(&bytes, 4).is_ok());
+    }
 }
