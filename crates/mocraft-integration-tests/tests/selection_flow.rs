@@ -69,38 +69,48 @@ fn rect_and_ellipse_selection_clears_only_masked_pixels() {
 #[test]
 fn boolean_ops_change_the_pixels_that_get_cleared() {
     let size = Size::new(5, 3);
+    let in_wide = |x: i32, y: i32| (0..=3).contains(&x) && (0..=1).contains(&y);
+    let in_cutout = |x: i32, y: i32| (2..=3).contains(&x) && y == 1;
+
     let mut wide = SelectionMask::new(size.width, size.height);
-    wide.select_rect(0, 0, 4, 2);
+    wide.select_rect(0, 0, 3, 1);
     let mut cutout = SelectionMask::new(size.width, size.height);
     cutout.select_rect(2, 1, 3, 1);
 
     let mut subtract = wide.clone();
     subtract.subtract(&cutout);
-    let mut intersect = cutout.clone();
-    intersect.intersect(&wide);
-
-    let mut expected = painted(size, Color::WHITE);
-    for x in 2..=3 {
-        expected.set(x, 1, Color::TRANSPARENT);
-    }
     let mut got = painted(size, Color::WHITE);
     clear_masked(&mut got, &subtract);
+    let mut expected = painted(size, Color::WHITE);
+    for y in 0..size.height as i32 {
+        for x in 0..size.width as i32 {
+            let expected_mask = in_wide(x, y) && !in_cutout(x, y);
+            if expected_mask {
+                expected.set(x, y, Color::TRANSPARENT);
+            }
+            assert_eq!(
+                subtract.get(x, y).unwrap_or(0) > 0,
+                expected_mask,
+                "subtract at ({x}, {y})"
+            );
+        }
+    }
     assert_eq!(got, expected);
 
     let mut union = cutout.clone();
     union.union(&wide);
-    for y in 0..3 {
-        for x in 0..5 {
-            let expected = if y == 1 && (x == 2 || x == 3) {
-                255
-            } else {
-                wide.get(x, y).unwrap_or(0)
-            };
-            assert_eq!(union.get(x, y), Some(expected), "union at ({x}, {y})");
-            let expected_intersect = if y == 1 && (x == 2 || x == 3) { 255 } else { 0 };
+    let mut intersect = cutout.clone();
+    intersect.intersect(&wide);
+    for y in 0..size.height as i32 {
+        for x in 0..size.width as i32 {
             assert_eq!(
-                intersect.get(x, y),
-                Some(expected_intersect),
+                union.get(x, y).unwrap_or(0) > 0,
+                in_wide(x, y),
+                "union at ({x}, {y})"
+            );
+            assert_eq!(
+                intersect.get(x, y).unwrap_or(0) > 0,
+                in_cutout(x, y),
                 "intersect at ({x}, {y})"
             );
         }
