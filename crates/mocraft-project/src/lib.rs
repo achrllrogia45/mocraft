@@ -29,6 +29,8 @@ const VERSION: u16 = 1;
 const MAX_STRINGS: usize = 1024;
 const MAX_LAYERS: u32 = 4096;
 const MAX_MASK_BYTES: usize = 64 * 1024 * 1024;
+/// Aggregate decoded layer pixels allowed per project load.
+const MAX_TOTAL_LAYER_PIXELS: u64 = MAX_PIXELS as u64;
 
 /// A serializable document with its per-layer pixels and optional selection.
 #[derive(Clone, Debug)]
@@ -255,6 +257,13 @@ pub fn save_project(project: &Project) -> Result<Vec<u8>, ProjectError> {
 
 /// Parse a project from a chunked container, rejecting malformed input.
 pub fn load_project(bytes: &[u8]) -> Result<Project, ProjectError> {
+    load_project_limited(bytes, MAX_TOTAL_LAYER_PIXELS)
+}
+
+fn load_project_limited(
+    bytes: &[u8],
+    max_total_layer_pixels: u64,
+) -> Result<Project, ProjectError> {
     let mut reader = ContainerReader::new(bytes)?;
     let mut doc_chunk = None;
     let mut lyr_chunks = Vec::new();
@@ -339,6 +348,7 @@ pub fn load_project(bytes: &[u8]) -> Result<Project, ProjectError> {
 
     let mut pixels = LayerPixels::new();
     let mut seen = vec![false; saved.len()];
+    let mut total_layer_pixels = 0u64;
     for payload in &lyr_chunks {
         let mut chunk = Reader::new(payload);
         let id = chunk.u64()?;
@@ -350,10 +360,15 @@ pub fn load_project(bytes: &[u8]) -> Result<Project, ProjectError> {
             return Err(ProjectError::DuplicatePixels(id));
         }
         seen[index] = true;
-        pixels.insert(
-            ids[index],
-            decode_png(chunk.take(chunk.bytes.len() - chunk.pos)?)?,
-        );
+        let surface = decode_png(chunk.take(chunk.bytes.len() - chunk.pos)?)?;
+        let layer_pixels = u64::from(surface.width()) * u64::from(surface.height());
+        total_layer_pixels = total_layer_pixels
+            .checked_add(layer_pixels)
+            .ok_or(ProjectError::Malformed("layer pixel budget overflow"))?;
+        if total_layer_pixels > max_total_layer_pixels {
+            return Err(ProjectError::Malformed("layer pixel budget exceeded"));
+        }
+        pixels.insert(ids[index], surface);
     }
     for (i, flag) in seen.iter().enumerate() {
         if !flag {
