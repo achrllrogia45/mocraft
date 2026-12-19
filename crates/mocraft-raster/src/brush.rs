@@ -304,8 +304,8 @@ mod tests {
         let mut surface = Surface::new(32, 8);
         let brush = hard_brush();
         let points = [
-            StrokePoint::new(Point::new(2.0, 4.0)).with_pressure(0.0),
-            StrokePoint::new(Point::new(28.0, 4.0)).with_pressure(0.0),
+            StrokePoint::with_pressure(2.0, 4.0, 0.0),
+            StrokePoint::with_pressure(28.0, 4.0, 0.0),
         ];
         draw_stroke(&mut surface, &brush, &points, 1.0);
         assert_eq!(surface.get(16, 4).unwrap().a, 0);

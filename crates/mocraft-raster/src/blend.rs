@@ -82,7 +82,7 @@ fn channel(s: u8, sa: u16, d: u8, da: u16, ia: u16, oa: u16) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::BlendMode;
+    use super::{BlendMode, blend_pixel};
     use mocraft_core::Color;
 
     #[test]
