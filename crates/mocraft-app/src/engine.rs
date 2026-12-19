@@ -957,7 +957,8 @@ mod tests {
     fn every_layer_edit_aligns_with_undo_redo_and_failed_edits_do_not() {
         let mut session = session();
         let first = session.info().active_layer_id;
-        let edits: Vec<Box<dyn Fn(&mut EngineSession) -> Result<(), String>>> = vec![
+        type Edit = Box<dyn Fn(&mut EngineSession) -> Result<(), String>>;
+        let edits: Vec<Edit> = vec![
             Box::new(|s| s.add_layer("added".to_owned()).map(|_| ())),
             Box::new(|s| s.reorder_layer(first, 1).map(|_| ())),
             Box::new(|s| s.set_layer_visible(first, false).map(|_| ())),
