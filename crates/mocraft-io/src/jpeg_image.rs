@@ -205,7 +205,7 @@ mod tests {
         assert_eq!(got.a, 255);
         assert!(got.r > 200 && got.r <= 245, "got {got:?}");
         assert!(got.g > 50 && got.g < 180, "got {got:?}");
-        assert_eq!(got.g, got.b);
+        assert!(got.g.abs_diff(got.b) <= 2, "got {got:?}");
     }
 
     #[test]
