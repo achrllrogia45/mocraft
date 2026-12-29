@@ -96,7 +96,6 @@ pub fn plan_tiles(
     }
     let raw_width = meta.width as usize;
     let mut tile = MAX_TILE_SIZE;
-    let mut last_total = 0usize;
     loop {
         let (window_rows_max, max_demosaic_pixels) = tile_stats(meta, output, tile);
         let window_bytes = window_rows_max as usize * raw_width * 4;
@@ -117,16 +116,14 @@ pub fn plan_tiles(
         if total <= budget_bytes {
             return Ok(plan);
         }
-        last_total = total;
         if tile == MIN_TILE_SIZE {
-            break;
+            return Err(PhotoError::MemoryBudget {
+                required: total,
+                budget: budget_bytes,
+            });
         }
         tile /= 2;
     }
-    Err(PhotoError::MemoryBudget {
-        required: last_total,
-        budget: budget_bytes,
-    })
 }
 
 #[cfg(test)]
