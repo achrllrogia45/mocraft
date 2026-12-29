@@ -1,8 +1,9 @@
-//! Clean-room PNG codec and chunked container primitives.
+//! Clean-room image codecs, PSD import, and chunked container primitives.
 
 pub mod container;
 pub mod jpeg_image;
 pub mod png_image;
+pub mod psd_image;
 
 use std::fmt;
 
