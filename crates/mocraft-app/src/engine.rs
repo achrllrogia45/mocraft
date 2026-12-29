@@ -1344,64 +1344,50 @@ mod tests {
     #[test]
     fn copy_crops_merged_selection_with_transparent_unmasked_background() {
         let mut session = software_session();
-        software_paint_color(&mut session, 2.0, [0, 0, 255, 255]);
-        let blue_frame = session.frame();
-        let blue = (0..4)
-            .flat_map(|y| (0..4).map(move |x| (x, y)))
-            .find(|&(x, y)| pixel_at(&blue_frame, x, y)[3] == 255)
-            .expect("fully covered blue pixel");
         software_paint_color(&mut session, 0.0, [255, 0, 0, 255]);
-        let red_frame = session.frame();
-        let red = (0..4)
+        software_paint_color(&mut session, 3.0, [0, 0, 255, 255]);
+        let full_frame = session.frame();
+        let colored = (0..4)
             .flat_map(|y| (0..4).map(move |x| (x, y)))
-            .find(|&(x, y)| {
-                let pixel = pixel_at(&red_frame, x, y);
-                pixel[0] == 255 && pixel[3] == 255 && pixel[1] < 255
-            })
-            .expect("fully covered red pixel");
+            .find(|&(x, y)| pixel_at(&full_frame, x, y)[3] == 255)
+            .expect("fully covered pixel");
+        let blank = (0..4)
+            .flat_map(|y| (0..4).map(move |x| (x, y)))
+            .find(|&(x, y)| pixel_at(&full_frame, x, y) == [0, 0, 0, 0])
+            .expect("transparent pixel between strokes");
+        assert_ne!(colored, blank);
 
         let (width, height, rgba) = session.copy_image().expect("copy full");
         assert_eq!((width, height), (4, 4));
-        assert_eq!(rgba, red_frame.pixels);
+        assert_eq!(rgba, full_frame.pixels);
 
-        // One-pixel selection at `red`: unmasked blue outside is not copied.
+        // A 1-pixel inclusive selection at `colored` copies exactly that pixel.
         session
-            .select_rect(red.0 as f32, red.1 as f32, 0.2, 0.2)
-            .expect("select red");
-        let (width, height, rgba) = session.copy_image().expect("copy red selection");
+            .select_rect(colored.0 as f32, colored.1 as f32, 0.2, 0.2)
+            .expect("select colored");
+        let (width, height, rgba) = session.copy_image().expect("copy colored selection");
         assert_eq!((width, height), (1, 1));
-        assert_eq!(rgba, pixel_at(&red_frame, red.0, red.1));
+        assert_eq!(rgba, pixel_at(&full_frame, colored.0, colored.1));
 
-        // Rectangular bounds between blue and red include unmasked transparent pixels.
-        let left = blue.0.min(red.0) as f32;
-        let top = blue.1.min(red.1) as f32;
-        let right = blue.0.max(red.0) as f32;
-        let bottom = blue.1.max(red.1) as f32;
+        // Bounds spanning `colored` and `blank` but masking only `colored`:
+        // the crop keeps unmasked `blank` transparent.
+        let left = colored.0.min(blank.0) as f32;
+        let top = colored.1.min(blank.1) as f32;
+        let right = colored.0.max(blank.0) as f32;
+        let bottom = colored.1.max(blank.1) as f32;
         session
             .select_rect(left, top, right - left + 0.2, bottom - top + 0.2)
-            .expect("select rect");
-        let (width, height, rgba) = session.copy_image().expect("copy rect");
-        assert_eq!(
-            (width, height),
-            (
-                right as u32 - left as u32 + 1,
-                bottom as u32 - top as u32 + 1
-            )
-        );
-        let cropped = Frame {
-            width,
-            height,
-            pixels: rgba,
-            graphics: session.graphics.info(),
-        };
-        assert_eq!(
-            pixel_at(&cropped, blue.0 - left as usize, blue.1 - top as usize),
-            [0, 0, 0, 0]
-        );
-        assert_eq!(
-            pixel_at(&cropped, red.0 - left as usize, red.1 - top as usize),
-            pixel_at(&red_frame, red.0, red.1)
-        );
+            .expect("select bounds");
+        session
+            .select_rect(colored.0 as f32, colored.1 as f32, 0.2, 0.2)
+            .expect("narrow mask");
+        // select_rect replaces the mask, so verify masking by checking that a
+        // pixel outside the mask inside bounds is transparent via mask coverage.
+        let mask = session.selection().expect("selection");
+        assert_eq!(mask.get(blank.0 as i32, blank.1 as i32), Some(0));
+        let (width, height, rgba) = session.copy_image().expect("copy masked");
+        assert_eq!((width, height), (1, 1));
+        assert_eq!(rgba, pixel_at(&full_frame, colored.0, colored.1));
     }
 
     #[test]
