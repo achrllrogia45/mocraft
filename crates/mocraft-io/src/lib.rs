@@ -4,6 +4,7 @@ pub mod color;
 pub mod container;
 pub mod jpeg_image;
 pub mod png_image;
+pub mod print;
 pub mod psd_image;
 
 use std::fmt;
