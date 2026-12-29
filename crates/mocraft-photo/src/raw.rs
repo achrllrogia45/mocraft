@@ -280,12 +280,16 @@ fn unsigned_vec<R: Read + Seek>(
     let values: Vec<u32> = match entry.ty {
         1 | 7 => data.iter().map(|&b| u32::from(b)).collect(),
         3 => data
-            .chunks_exact(2)
-            .map(|c| u32::from(u16::from_le_bytes([c[0], c[1]])))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u32::from(u16::from_le_bytes(*c)))
             .collect(),
         4 => data
-            .chunks_exact(4)
-            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c))
             .collect(),
         other => {
             return Err(PhotoError::RawMalformed(format!(
@@ -309,16 +313,20 @@ fn numbers<R: Read + Seek>(
     let values: Vec<f32> = match entry.ty {
         1 | 7 => data.iter().map(|&b| f32::from(b)).collect(),
         3 => data
-            .chunks_exact(2)
-            .map(|c| f32::from(u16::from_le_bytes([c[0], c[1]])))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| f32::from(u16::from_le_bytes(*c)))
             .collect(),
         4 => data
-            .chunks_exact(4)
-            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c) as f32)
             .collect(),
         5 => {
             let mut out = Vec::with_capacity(data.len() / 8);
-            for c in data.chunks_exact(8) {
+            for c in data.as_chunks::<8>().0 {
                 let numerator = u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32;
                 let denominator = u32::from_le_bytes([c[4], c[5], c[6], c[7]]);
                 if denominator == 0 {
@@ -330,7 +338,7 @@ fn numbers<R: Read + Seek>(
         }
         10 => {
             let mut out = Vec::with_capacity(data.len() / 8);
-            for c in data.chunks_exact(8) {
+            for c in data.as_chunks::<8>().0 {
                 let numerator = i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32;
                 let denominator = i32::from_le_bytes([c[4], c[5], c[6], c[7]]);
                 if denominator == 0 {
@@ -479,12 +487,14 @@ fn parse_dng<R: Read + Seek>(reader: &mut R, file_len: u64) -> Result<ParsedDng,
     }
     let bits = numbers(reader, &map, file_len, TAG_BITS_PER_SAMPLE)?
         .ok_or_else(|| PhotoError::RawMalformed("missing BitsPerSample".into()))?;
-    match bits.first().copied() {
-        Some(value) if value == 16.0 => {}
-        Some(value) => {
-            return Err(PhotoError::RawUnsupported(format!("BitsPerSample {value}")));
-        }
-        None => return Err(PhotoError::RawMalformed("empty BitsPerSample".into())),
+    let bits_value = bits
+        .first()
+        .copied()
+        .ok_or_else(|| PhotoError::RawMalformed("empty BitsPerSample".into()))?;
+    if bits_value != 16.0 {
+        return Err(PhotoError::RawUnsupported(format!(
+            "BitsPerSample {bits_value}"
+        )));
     }
     let sample_format = scalar_u32(reader, &map, file_len, TAG_SAMPLE_FORMAT)?.unwrap_or(1);
     match sample_format {
@@ -828,12 +838,12 @@ impl<R: Read + Seek> DngSource<R> {
         }
         for _ in 0..take {
             let y = self.rows_read;
-            if y % self.rows_per_strip == 0 {
+            if y.is_multiple_of(self.rows_per_strip) {
                 self.begin_strip((y / self.rows_per_strip) as usize)?;
             }
             self.fill_row()?;
-            for pair in self.row_buf.chunks_exact(2) {
-                out.push(u16::from_le_bytes([pair[0], pair[1]]));
+            for pair in self.row_buf.as_chunks::<2>().0 {
+                out.push(u16::from_le_bytes(*pair));
             }
             self.rows_read += 1;
         }
