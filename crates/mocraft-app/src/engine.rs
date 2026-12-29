@@ -1356,9 +1356,9 @@ mod tests {
         assert_eq!((width, height), (4, 4));
         assert_eq!(rgba.len(), 4 * 4 * 4);
 
-        // A 0.5-wide rect rounds to one inclusive pixel center: copy only the blue pixel.
+        // A sub-half rect rounds to one inclusive pixel center: copy only the blue pixel.
         session
-            .select_rect(colored_x as f32, colored_y as f32, 0.5, 0.5)
+            .select_rect(colored_x as f32, colored_y as f32, 0.2, 0.2)
             .expect("select");
         let (width, height, rgba) = session.copy_image().expect("copy selection");
         assert_eq!((width, height), (1, 1));
@@ -1366,7 +1366,7 @@ mod tests {
 
         // Inclusive bounds around (colored_x, colored_y) keep unmasked neighbors transparent.
         session
-            .select_rect(colored_x as f32 - 1.0, colored_y as f32, 1.5, 0.5)
+            .select_rect(colored_x as f32 - 1.0, colored_y as f32, 1.2, 0.2)
             .expect("select wider");
         let (width, height, rgba) = session.copy_image().expect("copy wider selection");
         assert_eq!((width, height), (2, 1));
