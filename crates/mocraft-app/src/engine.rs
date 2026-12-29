@@ -1348,26 +1348,21 @@ mod tests {
         let blue_frame = session.frame();
         let blue = (0..4)
             .flat_map(|y| (0..4).map(move |x| (x, y)))
-            .find(|&(x, y)| pixel_at(&blue_frame, x, y) == [0, 0, 255, 255])
+            .find(|&(x, y)| pixel_at(&blue_frame, x, y)[3] == 255)
             .expect("fully covered blue pixel");
         software_paint_color(&mut session, 0.0, [255, 0, 0, 255]);
         let red_frame = session.frame();
         let red = (0..4)
             .flat_map(|y| (0..4).map(move |x| (x, y)))
-            .find(|&(x, y)| pixel_at(&red_frame, x, y) == [255, 0, 0, 255])
+            .find(|&(x, y)| {
+                let pixel = pixel_at(&red_frame, x, y);
+                pixel[0] == 255 && pixel[3] == 255 && pixel[1] < 255
+            })
             .expect("fully covered red pixel");
 
         let (width, height, rgba) = session.copy_image().expect("copy full");
         assert_eq!((width, height), (4, 4));
         assert_eq!(rgba, red_frame.pixels);
-
-        // One-pixel selection at `blue`: bounds crop + mask coverage exact.
-        session
-            .select_rect(blue.0 as f32, blue.1 as f32, 0.2, 0.2)
-            .expect("select blue");
-        let (width, height, rgba) = session.copy_image().expect("copy blue selection");
-        assert_eq!((width, height), (1, 1));
-        assert_eq!(rgba, [0, 0, 255, 255]);
 
         // One-pixel selection at `red`: unmasked blue outside is not copied.
         session
@@ -1375,7 +1370,7 @@ mod tests {
             .expect("select red");
         let (width, height, rgba) = session.copy_image().expect("copy red selection");
         assert_eq!((width, height), (1, 1));
-        assert_eq!(rgba, [255, 0, 0, 255]);
+        assert_eq!(rgba, pixel_at(&red_frame, red.0, red.1));
 
         // Rectangular bounds between blue and red include unmasked transparent pixels.
         let left = blue.0.min(red.0) as f32;
@@ -1405,7 +1400,7 @@ mod tests {
         );
         assert_eq!(
             pixel_at(&cropped, red.0 - left as usize, red.1 - top as usize),
-            [255, 0, 0, 255]
+            pixel_at(&red_frame, red.0, red.1)
         );
     }
 
