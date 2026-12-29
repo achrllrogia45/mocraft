@@ -234,12 +234,12 @@ pub fn render_print_pdf(surface: &Surface, options: &PrintOptions) -> Result<Vec
     let mut offsets = Vec::with_capacity(objects.len());
     for (index, object) in objects.iter().enumerate() {
         offsets.push(pdf.len());
-        let _ = write!(pdf, "{} 0 obj\n", index + 1);
+        let _ = writeln!(pdf, "{} 0 obj", index + 1);
         pdf.extend_from_slice(object);
         pdf.extend_from_slice(b"\nendobj\n");
     }
     let xref = pdf.len();
-    let _ = write!(pdf, "xref\n0 {}\n", objects.len() + 1);
+    let _ = writeln!(pdf, "xref\n0 {}", objects.len() + 1);
     pdf.extend_from_slice(b"0000000000 65535 f \n");
     for offset in offsets {
         let _ = writeln!(pdf, "{offset:010} 00000 n ");

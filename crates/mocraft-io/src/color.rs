@@ -582,7 +582,7 @@ mod tests {
         fs::write(root.join("nested/d.icc"), b"fake nested").expect("write nested fixture");
 
         let missing = base.join("missing");
-        let found = discover_proof_profiles_in(&[root.clone(), missing, root]);
+        let found = discover_proof_profiles_in(&[root.clone(), missing, root.clone()]);
         let _ = fs::remove_dir_all(&base);
 
         assert_eq!(
