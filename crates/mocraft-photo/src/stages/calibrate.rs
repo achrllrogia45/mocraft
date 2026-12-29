@@ -176,6 +176,11 @@ mod tests {
             resolve_white_balance(&missing, &WhiteBalance::default()),
             Err(PhotoError::RawMalformed("missing AsShotNeutral".into()))
         );
+        let zero = meta_with_neutral(Some([0.0, 1.0, 1.0]));
+        assert_eq!(
+            resolve_white_balance(&zero, &WhiteBalance::default()),
+            Err(PhotoError::RawMalformed("missing AsShotNeutral".into()))
+        );
         assert!(validate_levels(&meta).is_ok());
     }
 }
