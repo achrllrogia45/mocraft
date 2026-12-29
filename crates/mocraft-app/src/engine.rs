@@ -6,7 +6,9 @@ use std::sync::{Mutex, OnceLock};
 use mocraft_core::{BlendMode, Color, Editor, HISTORY_CAPACITY, LayerId, Point, Size};
 use mocraft_io::png_image::encode_png;
 use mocraft_project::{Project, load_project, save_project};
-use mocraft_raster::{Brush, SelectionMask, StrokePoint, Surface, draw_stroke};
+use mocraft_raster::{
+    Brush, SelectionMask, StrokePoint, Surface, draw_stroke, flood_fill, flood_fill_from,
+};
 use mocraft_render::{Compositor, GpuCompositor, LayerPixels, SoftwareCompositor, compose};
 use serde::{Deserialize, Serialize};
 
@@ -464,6 +466,71 @@ impl EngineSession {
             .ok_or_else(|| "active layer has no pixels".to_owned())?
             .clone();
         draw_stroke(&mut surface, &brush, &points, SPACING);
+        self.pixels.set(id, surface);
+        self.record_stroke(before);
+        Ok(self.frame())
+    }
+
+    /// Flood-fill from a sampled surface onto the active layer, recording one undo step.
+    ///
+    /// `active` samples the active layer; `merged` samples the composited view. Both scopes
+    /// respect the current selection mask and paint with the active brush's blend and opacity.
+    pub fn bucket_fill(
+        &mut self,
+        x: f32,
+        y: f32,
+        color: [u8; 4],
+        tolerance: u8,
+        scope: &str,
+    ) -> Result<Frame, String> {
+        if !x.is_finite() || !y.is_finite() {
+            return Err("fill contains a non-finite coordinate".to_owned());
+        }
+        let size = self.editor.size();
+        if x < 0.0 || y < 0.0 || x >= size.width as f32 || y >= size.height as f32 {
+            return Err("fill point is outside the document".to_owned());
+        }
+        let start = (x.round() as i32, y.round() as i32);
+        let color = Color::rgba(color[0], color[1], color[2], color[3]);
+        let brush = self.brush;
+        let id = self
+            .editor
+            .active_layer_id()
+            .ok_or_else(|| "no active layer".to_owned())?;
+        let mut surface = self
+            .pixels
+            .get(id)
+            .ok_or_else(|| "active layer has no pixels".to_owned())?
+            .clone();
+        let changed = match scope {
+            "active" => flood_fill(
+                &mut surface,
+                start,
+                color,
+                tolerance,
+                self.selection.as_ref(),
+                brush.blend_mode,
+                brush.opacity,
+            ),
+            "merged" => {
+                let view = compose(self.editor.document(), &self.pixels);
+                flood_fill_from(
+                    &view,
+                    &mut surface,
+                    start,
+                    color,
+                    tolerance,
+                    self.selection.as_ref(),
+                    brush.blend_mode,
+                    brush.opacity,
+                )
+            }
+            _ => return Err(format!("unknown fill scope: {scope}")),
+        };
+        if !changed {
+            return Ok(self.frame());
+        }
+        let before = self.pixels.clone();
         self.pixels.set(id, surface);
         self.record_stroke(before);
         Ok(self.frame())
@@ -1232,6 +1299,125 @@ mod tests {
             .expect("stroke after restore");
         assert!(stroke.pixels.iter().any(|byte| *byte > 0));
         assert!(restored.undo().changed);
+    }
+
+    #[test]
+    fn bucket_fill_active_and_merged_scopes_sample_different_surfaces() {
+        let mut session = session();
+        // Bottom layer is white; top layer paints one green pixel at (1,1).
+        let mut white = Surface::new(4, 4);
+        white.clear(Color::WHITE);
+        session
+            .pixels
+            .set(mocraft_core::LayerId(session.info().active_layer_id), white);
+        let bottom = session.info().active_layer_id;
+        let top = session.add_layer("top".to_owned()).expect("add").layers[1].id;
+        let mut green = Surface::new(4, 4);
+        green.set(1, 1, Color::rgb(0, 200, 0));
+        session.pixels.set(mocraft_core::LayerId(top), green);
+        assert_eq!(pixel_at(&session.frame(), 1, 1), [0, 200, 0, 255]);
+
+        // Set the bottom layer active, so filling must land there, not on top.
+        session.set_active_layer(bottom).expect("activate bottom");
+        let before_merged = session.layers_result();
+        let filled = session
+            .bucket_fill(0.0, 0.0, [255, 0, 0, 255], 0, "merged")
+            .expect("merged fill");
+        // Merged view differs from the white bottom layer at (1,1), so that pixel is excluded.
+        assert_eq!(pixel_at(&filled, 0, 0), [255, 0, 0, 255]);
+        assert_eq!(pixel_at(&filled, 1, 1), [0, 200, 0, 255]);
+        assert_eq!(pixel_at(&filled, 1, 0), [255, 0, 0, 255]);
+        assert!(
+            session
+                .pixels
+                .get(mocraft_core::LayerId(top))
+                .and_then(|surface| surface.get(1, 1))
+                .is_some_and(|color| color == Color::rgb(0, 200, 0)),
+            "top layer is untouched"
+        );
+        assert_eq!(
+            session
+                .pixels
+                .get(mocraft_core::LayerId(bottom))
+                .and_then(|surface| surface.get(1, 1)),
+            Some(Color::WHITE),
+            "merged scope excludes the green pixel"
+        );
+        let undone = session.undo();
+        assert!(undone.changed);
+        assert_eq!(undone.frame, before_merged.frame);
+        assert_eq!(session.layers_result(), before_merged);
+        let redone = session.redo();
+        assert!(redone.changed);
+        assert_eq!(redone.frame, filled);
+
+        // Active scope samples the bottom layer alone, seeing white at (1,1) under the green.
+        let before_active = session.layers_result();
+        let active = session
+            .bucket_fill(1.0, 1.0, [0, 0, 255, 255], 0, "active")
+            .expect("active fill");
+        assert_eq!(
+            pixel_at(&active, 1, 1),
+            [0, 200, 0, 255],
+            "top green layer still covers bottom blue"
+        );
+        assert_eq!(
+            session
+                .pixels
+                .get(mocraft_core::LayerId(bottom))
+                .and_then(|surface| surface.get(1, 1)),
+            Some(Color::rgb(0, 0, 255)),
+            "active scope filled the bottom layer under the green pixel"
+        );
+        assert_eq!(session.undo().frame, before_active.frame);
+        assert_eq!(session.redo().frame, active);
+    }
+
+    #[test]
+    fn bucket_fill_respects_selection_and_records_one_history_entry() {
+        let mut session = session();
+        session.select_rect(0.0, 0.0, 1.0, 3.0).expect("select");
+        let before = session.layers_result();
+        let filled = session
+            .bucket_fill(0.0, 0.0, [10, 20, 30, 255], 0, "active")
+            .expect("fill");
+        assert_eq!(pixel_at(&filled, 0, 0), [10, 20, 30, 255]);
+        assert_eq!(pixel_at(&filled, 0, 1), [10, 20, 30, 255]);
+        assert_eq!(alpha_at(&filled, 3, 3), 0, "outside selection untouched");
+        assert_eq!(session.undo().frame, before.frame);
+        assert_eq!(session.redo().frame, filled);
+    }
+
+    #[test]
+    fn bucket_fill_rejects_bad_inputs_without_history() {
+        let mut session = session();
+        paint(&mut session, 1.0);
+        let before = session.layers_result();
+        let undo_depth = session.undo_pixels.len();
+        let redo_depth = session.redo_pixels.len();
+        for (x, y, scope) in [
+            (0.0, 0.0, "bogus"),
+            (f32::NAN, 0.0, "active"),
+            (f32::INFINITY, 0.0, "merged"),
+            (-1.0, 0.0, "active"),
+            (4.0, 0.0, "merged"),
+            (0.0, 4.0, "active"),
+        ] {
+            assert!(session.bucket_fill(x, y, [1, 2, 3, 255], 0, scope).is_err());
+        }
+        assert_eq!(session.layers_result(), before);
+        assert_eq!(session.undo_pixels.len(), undo_depth);
+        assert_eq!(session.redo_pixels.len(), redo_depth);
+
+        // A no-op fill on an already matching pixel leaves history alone too.
+        assert_eq!(
+            session
+                .bucket_fill(1.0, 1.0, [255, 255, 255, 255], 0, "active")
+                .expect("fill"),
+            before.frame
+        );
+        assert_eq!(session.undo_pixels.len(), undo_depth);
+        assert_eq!(session.redo_pixels.len(), redo_depth);
     }
 
     #[test]

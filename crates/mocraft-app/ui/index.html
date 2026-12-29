@@ -36,6 +36,10 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5V4.2a.7.7 0 0 1 .7-.7h2.3m6 0h2.3a.7.7 0 0 1 .7.7v2.3m0 7v2.3a.7.7 0 0 1-.7.7h-2.3m-6 0H4.2a.7.7 0 0 1-.7-.7v-2.3"/><path d="M8 8h4v4H8z"/></svg>
             <span>Select</span>
           </button>
+          <button id="fill-tool" class="tool-button" type="button" aria-label="Bucket fill tool" aria-pressed="false" title="Bucket fill (G)">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10.2 10 3.7l6.3 6.3a1.4 1.4 0 0 1 0 2l-4.3 4.3a1.4 1.4 0 0 1-2 0L3.5 12.2a1.4 1.4 0 0 1 0-2Z"/><path d="M14.4 4.1c.6-.7 1.5-1 2.2-.5.7.5.5 1.6-.3 2.3"/><circle cx="7.3" cy="12.9" r="1"/><circle cx="10.1" cy="15" r=".8"/></svg>
+            <span>Fill</span>
+          </button>
         </div>
 
         <div class="tool-group swatches" role="group" aria-label="Color presets">
@@ -65,6 +69,16 @@
           <input id="opacity-input" type="range" min="5" max="100" value="100" step="5" />
         </div>
 
+        <div class="tool-group range-group fill-options">
+          <label for="tolerance-input">Tolerance <output id="tolerance-value" for="tolerance-input">0</output></label>
+          <input id="tolerance-input" type="range" min="0" max="255" value="0" aria-label="Bucket fill tolerance" />
+          <label class="sr-only" for="fill-scope">Bucket fill scope</label>
+          <select id="fill-scope" aria-label="Bucket fill scope" title="Sample source for bucket fill">
+            <option value="active">Active layer</option>
+            <option value="merged">Merged</option>
+          </select>
+        </div>
+
         <div class="tool-group actions">
           <button id="open" class="action-button" type="button" aria-label="Open a saved project" title="Open a saved project">Open</button>
           <button id="undo" class="action-button" type="button" disabled title="Undo (Ctrl/Cmd+Z)">Undo</button>
@@ -84,7 +98,7 @@
             <div id="empty-hint" class="empty-hint">
               <span class="hint-rule"></span>
               <p>Your canvas is ready</p>
-              <span class="hint-sub">Drag to draw · B brush · E eraser · S select</span>
+              <span class="hint-sub">Drag to draw · B brush · E eraser · S select · G fill</span>
             </div>
           </div>
         </section>
@@ -122,7 +136,7 @@
         <span class="status-item"><span class="status-key">Opacity</span><span id="opacity-readout">100%</span></span>
         <span class="status-item"><span class="status-key">Graphics</span><select id="graphics-mode" class="status-select" aria-label="Graphics mode"><option value="auto" selected>Auto</option><option value="software">Software</option></select><span id="graphics-readout">—</span></span>
         <span class="status-item"><span class="status-key">Input</span><span id="input-readout" aria-label="Input capabilities">pointer</span></span>
-        <span class="status-item status-hint">Ctrl/Cmd+Z undo · S select · Delete clear selection · Ctrl/Cmd+S save PNG</span>
+        <span class="status-item status-hint">Ctrl/Cmd+Z undo · S select · G fill · Delete clear selection · Ctrl/Cmd+S save PNG</span>
       </footer>
     </div>
     <script src="app.js"></script>

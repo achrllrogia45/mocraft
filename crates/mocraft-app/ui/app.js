@@ -17,6 +17,8 @@ const state = {
   color: "#22201e",
   size: 8,
   opacity: 100,
+  tolerance: 0,
+  fillScope: "active",
   drawing: false,
   pointerId: null,
   last: null,
@@ -317,16 +319,16 @@ function setupSurface() {
 
 function setTool(tool, quiet = false) {
   state.tool = tool;
-  for (const name of ["brush", "eraser", "select"]) {
+  for (const name of ["brush", "eraser", "select", "fill"]) {
     const active = name === tool;
     el(name + "-tool").classList.toggle("is-active", active);
     el(name + "-tool").setAttribute("aria-pressed", String(active));
   }
-  if (tool !== "select") {
+  if (tool !== "select" && tool !== "fill") {
     if (state.selection && invoke) call("deselect", {}).catch(() => {});
     setSelection(null);
   }
-  canvas.style.cursor = tool === "select" ? "cell" : "crosshair";
+  canvas.style.cursor = tool === "select" ? "cell" : tool === "fill" ? "cell" : "crosshair";
   el("tool-readout").textContent = tool[0].toUpperCase() + tool.slice(1);
   if (!quiet) {
     announce(tool[0].toUpperCase() + tool.slice(1) + " selected");
@@ -496,6 +498,38 @@ function end(event) {
   }
 }
 
+function bucketFill(point) {
+  if (!engineReady || enginePending > 0 || state.drawing) {
+    announce("Finish the current stroke before filling");
+    return;
+  }
+  const payload = {
+    x: point.x,
+    y: point.y,
+    color: hexRgba(state.color),
+    tolerance: state.tolerance,
+    scope: state.fillScope,
+  };
+  enginePending += 1;
+  syncHistoryButtons();
+  const run = engineQueue.then(async () => {
+    try {
+      const result = await call("bucket_fill", payload);
+      paintFrame(result);
+      pushCheckpoint();
+      hint.classList.add("is-hidden");
+      state.dirty = true;
+      announce("Filled " + payload.scope + " scope");
+    } catch (error) {
+      announce("Fill failed: " + (error.message || error));
+    } finally {
+      enginePending -= 1;
+      syncHistoryButtons();
+    }
+  });
+  engineQueue = run.catch(() => {});
+}
+
 function selectionRect(start, end) {
   const left = Math.max(0, Math.min(start.x, end.x));
   const top = Math.max(0, Math.min(start.y, end.y));
@@ -513,6 +547,10 @@ canvas.addEventListener("pointerdown", (event) => {
     state.selectId = event.pointerId;
     state.selectStart = pointFrom(event);
     setSelection(null);
+    return;
+  }
+  if (state.tool === "fill") {
+    bucketFill(pointFrom(event));
     return;
   }
   if (!engineReady) snapshot();
@@ -584,6 +622,15 @@ el("opacity-input").addEventListener("input", (event) => {
   el("opacity-readout").textContent = text;
   announce("Opacity " + text);
   persistSettings();
+});
+el("tolerance-input").addEventListener("input", (event) => {
+  state.tolerance = Number(event.target.value);
+  el("tolerance-value").textContent = String(state.tolerance);
+  announce("Fill tolerance " + state.tolerance);
+});
+el("fill-scope").addEventListener("change", (event) => {
+  state.fillScope = event.target.value;
+  announce("Fill scope " + (state.fillScope === "merged" ? "merged view" : "active layer"));
 });
 
 function historyResult(result, verb) {
@@ -771,6 +818,7 @@ function save() {
 el("brush-tool").addEventListener("click", () => setTool("brush"));
 el("eraser-tool").addEventListener("click", () => setTool("eraser"));
 el("select-tool").addEventListener("click", () => setTool("select"));
+el("fill-tool").addEventListener("click", () => setTool("fill"));
 el("clear-selection").addEventListener("click", clearSelection);
 el("open").addEventListener("click", openProject);
 el("save-project").addEventListener("click", saveProject);
@@ -857,6 +905,8 @@ document.addEventListener("keydown", (event) => {
     setTool("eraser");
   } else if (!mod && (event.key === "s" || event.key === "S")) {
     setTool("select");
+  } else if (!mod && (event.key === "g" || event.key === "G")) {
+    setTool("fill");
   } else if (!mod && (event.key === "Delete" || event.key === "Backspace")) {
     event.preventDefault();
     clearSelection();

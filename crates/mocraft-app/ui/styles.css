@@ -286,6 +286,21 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 50%;
 }
 
+.fill-options { gap: 9px; }
+
+.fill-options select {
+  height: 30px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--chrome-text);
+  background: #34352f;
+  border: 1px solid #44453e;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.fill-options select:disabled { color: #77786f; cursor: not-allowed; }
+
 .actions { margin-left: auto; gap: 7px; }
 
 .action-button {

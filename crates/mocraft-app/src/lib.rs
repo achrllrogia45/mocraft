@@ -119,6 +119,22 @@ fn apply_stroke(
 }
 
 #[tauri::command]
+fn bucket_fill(
+    state: tauri::State<'_, EngineState>,
+    x: f32,
+    y: f32,
+    color: [u8; 4],
+    tolerance: u8,
+    scope: String,
+) -> Result<Frame, String> {
+    state
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .bucket_fill(x, y, color, tolerance, &scope)
+}
+
+#[tauri::command]
 fn undo(state: tauri::State<'_, EngineState>) -> Result<HistoryFrame, String> {
     let mut session = state.0.lock().map_err(|e| e.to_string())?;
     Ok(session.undo())
@@ -234,6 +250,7 @@ pub fn run() {
             set_layer_blend,
             set_active_layer,
             apply_stroke,
+            bucket_fill,
             undo,
             redo,
             clear_active_layer,
