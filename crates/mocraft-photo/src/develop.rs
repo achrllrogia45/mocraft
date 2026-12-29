@@ -1,8 +1,9 @@
 //! Streaming, bounded-memory raw development: source rows → RGBA [`Surface`].
 //!
-//! Lane 16a fuses calibrate, Bayer demosaic, and tone/HSL/grading over an
-//! identity geometry and lens; lens/geometry arrive in 16c and local masks in
-//! 16d, but the stage boundaries and progress contract are already final.
+//! Fuses calibrate, Bayer/X-Trans demosaic, camera matrix, and
+//! tone/HSL/grading over an identity geometry and lens; lens/geometry arrive in
+//! 16c and local masks in 16d, but the stage boundaries and progress contract
+//! are already final.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -314,7 +315,7 @@ mod tests {
             black_level: [0.0; 3],
             white_level: 4000.0,
             active: Rect::new(0, 0, width, height),
-            xyz_to_camera_1: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            xyz_to_camera_1: crate::color::XYZ_TO_LINEAR_SRGB_D50,
             xyz_to_camera_2: None,
             illuminant_1: 21,
             illuminant_2: None,

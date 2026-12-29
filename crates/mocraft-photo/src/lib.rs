@@ -17,8 +17,8 @@ pub use develop::{
 };
 pub use error::PhotoError;
 pub use raw::{
-    BayerPattern, CfaColor, ColorFilter, MAX_RAW_FILE_BYTES, MAX_RAW_PIXELS, MAX_RAW_SIDE,
-    RawMetadata, RawSource, SyntheticRaw,
+    BayerPattern, CfaColor, ColorFilter, DngSource, MAX_RAW_FILE_BYTES, MAX_RAW_PIXELS,
+    MAX_RAW_SIDE, RawMetadata, RawSource, SyntheticRaw, XTRANS_PATTERN,
 };
 pub use recipe::{
     BadPixel, GeometryParams, GradingParams, HslParams, LensParams, LocalAdjustment,
