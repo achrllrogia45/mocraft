@@ -293,7 +293,7 @@ mod tests {
         let layers = [
             layer("Background", 0, 0, background.clone(), BlendMode::Normal),
             multiply,
-            screen,
+            screen.clone(),
             erase.clone(),
         ];
         let composite = filled_surface(3, 2, 99);
