@@ -5,8 +5,8 @@ mod persist;
 mod settings;
 
 use crate::engine::{
-    BrushInput, DEFAULT_HEIGHT, DEFAULT_WIDTH, DocumentInfo, EngineState, Frame, HistoryFrame,
-    LayerInfo, LayersResult, LoadResult, StrokePointInput, validate_dimension,
+    BrushInput, DEFAULT_HEIGHT, DEFAULT_WIDTH, DocumentInfo, EngineState, Frame, GraphicsMode,
+    HistoryFrame, LayerInfo, LayersResult, LoadResult, StrokePointInput, validate_dimension,
 };
 
 #[tauri::command]
@@ -138,7 +138,19 @@ fn clear_active_layer(state: tauri::State<'_, EngineState>) -> Result<Frame, Str
 
 #[tauri::command]
 fn export_png(state: tauri::State<'_, EngineState>) -> Result<Vec<u8>, String> {
-    state.0.lock().map_err(|e| e.to_string())?.export_png()
+    let mut session = state.0.lock().map_err(|e| e.to_string())?;
+    session.export_png()
+}
+
+#[tauri::command]
+fn set_graphics_mode(state: tauri::State<'_, EngineState>, mode: String) -> Result<Frame, String> {
+    let mode = match mode.to_ascii_lowercase().as_str() {
+        "auto" => GraphicsMode::Auto,
+        "software" => GraphicsMode::Software,
+        _ => return Err(format!("unknown graphics mode: {mode}")),
+    };
+    let mut session = state.0.lock().map_err(|e| e.to_string())?;
+    Ok(session.set_graphics_mode(mode))
 }
 
 #[tauri::command]
@@ -226,6 +238,7 @@ pub fn run() {
             redo,
             clear_active_layer,
             export_png,
+            set_graphics_mode,
             export_project,
             import_project,
             select_rect,

@@ -586,6 +586,17 @@ canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .status-item { display: inline-flex; gap: 6px; font-variant-numeric: tabular-nums; }
 .status-key { color: #a5a298; text-transform: uppercase; letter-spacing: 0.06em; }
 .status-hint { margin-left: auto; }
+.status-select {
+  height: 20px;
+  padding: 0 4px;
+  font: inherit;
+  color: var(--chrome-text);
+  background: #34352f;
+  border: 1px solid #44453e;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.status-select:disabled { color: #77786f; cursor: not-allowed; }
 
 @media (max-width: 1100px) {
   .status-hint { display: none; }

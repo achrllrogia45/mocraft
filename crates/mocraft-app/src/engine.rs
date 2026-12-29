@@ -1,13 +1,13 @@
 //! Rust-backed drawing session: document state, per-layer pixels, and compositing.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use mocraft_core::{BlendMode, Color, Editor, HISTORY_CAPACITY, LayerId, Point, Size};
 use mocraft_io::png_image::encode_png;
 use mocraft_project::{Project, load_project, save_project};
 use mocraft_raster::{Brush, SelectionMask, StrokePoint, Surface, draw_stroke};
-use mocraft_render::{LayerPixels, compose};
+use mocraft_render::{Compositor, GpuCompositor, LayerPixels, SoftwareCompositor, compose};
 use serde::{Deserialize, Serialize};
 
 use crate::persist::Persist;
@@ -22,7 +22,6 @@ const SPACING: f32 = 0.5;
 pub struct EngineState(pub Mutex<EngineSession>);
 
 /// One document with a pixel surface for its active layer.
-#[derive(Clone, Debug)]
 pub struct EngineSession {
     editor: Editor,
     pixels: LayerPixels,
@@ -31,15 +30,90 @@ pub struct EngineSession {
     undo_pixels: VecDeque<LayerPixels>,
     redo_pixels: VecDeque<LayerPixels>,
     selection: Option<SelectionMask>,
+    graphics: RenderState,
     persist: Option<Persist>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GraphicsMode {
+    #[default]
+    Auto,
+    Software,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GraphicsBackend {
+    Gpu,
+    Software,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphicsInfo {
+    pub mode: GraphicsMode,
+    pub backend: GraphicsBackend,
+    pub reason: Option<String>,
+}
+
+struct RenderState {
+    mode: GraphicsMode,
+    backend: GraphicsBackend,
+    reason: Option<String>,
+    compositor: Box<dyn Compositor>,
+}
+
+impl RenderState {
+    fn new(mode: GraphicsMode) -> Self {
+        match mode {
+            GraphicsMode::Software => Self {
+                mode,
+                backend: GraphicsBackend::Software,
+                reason: None,
+                compositor: Box::new(SoftwareCompositor),
+            },
+            GraphicsMode::Auto => match shared_gpu() {
+                Ok(gpu) => Self {
+                    mode,
+                    backend: GraphicsBackend::Gpu,
+                    reason: None,
+                    compositor: Box::new(gpu),
+                },
+                Err(reason) => Self {
+                    mode,
+                    backend: GraphicsBackend::Software,
+                    reason: Some(reason),
+                    compositor: Box::new(SoftwareCompositor),
+                },
+            },
+        }
+    }
+
+    fn info(&self) -> GraphicsInfo {
+        GraphicsInfo {
+            mode: self.mode,
+            backend: self.backend,
+            reason: self.reason.clone(),
+        }
+    }
+}
+
+/// One GPU device per process, shared by sessions and retried only after process restart.
+/// shortcut: a lost shared device stays lost until restart; reinitialize on explicit auto switch if hot-plug recovery matters.
+fn shared_gpu() -> Result<GpuCompositor, String> {
+    static GPU: OnceLock<Result<GpuCompositor, String>> = OnceLock::new();
+    GPU.get_or_init(|| GpuCompositor::new().map_err(|error| error.to_string()))
+        .clone()
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentInfo {
     pub width: u32,
     pub height: u32,
     pub active_layer_id: u64,
+    pub graphics: GraphicsInfo,
 }
 
 /// One row of the layers panel, serialized bottom→top (document order).
@@ -115,6 +189,7 @@ pub struct Frame {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+    pub graphics: GraphicsInfo,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -128,6 +203,10 @@ pub struct HistoryFrame {
 /// A brush fixed at creation time; session defaults match the UI's initial controls.
 impl EngineSession {
     pub fn new(width: u32, height: u32, title: &str) -> Self {
+        Self::new_with_graphics(width, height, title, GraphicsMode::Auto)
+    }
+
+    fn new_with_graphics(width: u32, height: u32, title: &str, mode: GraphicsMode) -> Self {
         let editor = Editor::new(title, Size::new(width, height));
         let mut pixels = LayerPixels::new();
         let id = editor.active_layer_id().expect("document has one layer");
@@ -138,6 +217,7 @@ impl EngineSession {
             undo_pixels: VecDeque::new(),
             redo_pixels: VecDeque::new(),
             selection: None,
+            graphics: RenderState::new(mode),
             persist: None,
             brush: Brush {
                 radius: 4.0,
@@ -187,14 +267,14 @@ impl EngineSession {
             width: size.width,
             height: size.height,
             active_layer_id: self.editor.active_layer_id().map_or(0, |id| id.0),
+            graphics: self.graphics.info(),
         }
     }
 
-    pub fn layers_result(&self) -> LayersResult {
-        LayersResult {
-            layers: self.list_layers(),
-            frame: self.frame(),
-        }
+    pub fn layers_result(&mut self) -> LayersResult {
+        let layers = self.list_layers();
+        let frame = self.frame();
+        LayersResult { layers, frame }
     }
 
     /// Layers in document order, bottom→top.
@@ -214,20 +294,37 @@ impl EngineSession {
             .collect()
     }
 
-    pub fn frame(&self) -> Frame {
-        let surface = compose(self.editor.document(), &self.pixels);
+    pub fn frame(&mut self) -> Frame {
+        let surface = self.composite();
         let (width, height) = (surface.width(), surface.height());
-        let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
-        for y in 0..height as i32 {
-            for x in 0..width as i32 {
-                let color = surface.get(x, y).unwrap_or(Color::TRANSPARENT);
-                pixels.extend_from_slice(&[color.r, color.g, color.b, color.a]);
-            }
-        }
         Frame {
             width,
             height,
-            pixels,
+            pixels: surface.to_rgba(),
+            graphics: self.graphics.info(),
+        }
+    }
+
+    /// Switch renderer mode without touching document or pixels. Auto retries the
+    /// GPU and falls back to software with a visible reason when that fails.
+    pub fn set_graphics_mode(&mut self, mode: GraphicsMode) -> Frame {
+        self.graphics = RenderState::new(mode);
+        self.frame()
+    }
+
+    /// Composite through the active renderer; on GPU failure fall back to the
+    /// software compositor for this and later frames, keeping pixels untouched.
+    fn composite(&mut self) -> Surface {
+        let document = self.editor.document();
+        let result = self.graphics.compositor.compose(document, &self.pixels);
+        match result {
+            Ok(surface) => surface,
+            Err(error) => {
+                self.graphics.backend = GraphicsBackend::Software;
+                self.graphics.reason = Some(error.to_string());
+                self.graphics.compositor = Box::new(SoftwareCompositor);
+                compose(document, &self.pixels)
+            }
         }
     }
 
@@ -426,8 +523,8 @@ impl EngineSession {
         self.frame()
     }
 
-    pub fn export_png(&self) -> Result<Vec<u8>, String> {
-        let surface = compose(self.editor.document(), &self.pixels);
+    pub fn export_png(&mut self) -> Result<Vec<u8>, String> {
+        let surface = self.composite();
         encode_png(&surface).map_err(|error| error.to_string())
     }
 
@@ -454,7 +551,7 @@ impl EngineSession {
         validate_dimension(project.document.size().width)?;
         validate_dimension(project.document.size().height)?;
         let title = project.document.name().to_owned();
-        let session = Self::restore_project(project);
+        let mut session = Self::restore_project(project);
         let result = LoadResult {
             frame: session.frame(),
             title,
@@ -633,7 +730,7 @@ mod tests {
     fn new_document_defaults_and_bounds() {
         assert_eq!(validate_dimension(0), Ok(0));
         assert!(validate_dimension(4097).is_err());
-        let session = EngineSession::new(DEFAULT_WIDTH, DEFAULT_HEIGHT, "x");
+        let mut session = EngineSession::new(DEFAULT_WIDTH, DEFAULT_HEIGHT, "x");
         assert_eq!(session.info().width, DEFAULT_WIDTH);
         assert_eq!(session.frame().pixels.len(), 1280 * 800 * 4);
     }
@@ -749,7 +846,7 @@ mod tests {
 
     #[test]
     fn export_produces_png_signature() {
-        let session = session();
+        let mut session = session();
         let bytes = session.export_png().expect("png");
         assert_eq!(&bytes[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
     }
@@ -1084,7 +1181,7 @@ mod tests {
         session.select_rect(0.0, 0.0, 1.0, 1.0).expect("select");
 
         let bytes = session.export_project().expect("export");
-        let (loaded, result) = EngineSession::import_project(&bytes).expect("import");
+        let (mut loaded, result) = EngineSession::import_project(&bytes).expect("import");
         assert_eq!(loaded.list_layers().len(), 2);
         assert_eq!(loaded.list_layers()[1].opacity, 0.5);
         assert_eq!(loaded.frame(), result.frame);
@@ -1135,5 +1232,62 @@ mod tests {
             .expect("stroke after restore");
         assert!(stroke.pixels.iter().any(|byte| *byte > 0));
         assert!(restored.undo().changed);
+    }
+
+    #[test]
+    fn software_mode_is_explicit_and_switch_preserves_pixels() {
+        let mut session = EngineSession::new_with_graphics(4, 4, "test", GraphicsMode::Software);
+        let initial = session.frame();
+        assert_eq!(initial.graphics.mode, GraphicsMode::Software);
+        assert_eq!(initial.graphics.backend, GraphicsBackend::Software);
+        assert_eq!(initial.graphics.reason, None);
+        assert_eq!(session.info().graphics, initial.graphics);
+        paint(&mut session, 1.0);
+        let painted = session.frame();
+        let switched = session.set_graphics_mode(GraphicsMode::Software);
+        assert_eq!(switched, painted);
+    }
+
+    struct FailingCompositor;
+
+    impl Compositor for FailingCompositor {
+        fn compose(
+            &self,
+            _document: &mocraft_core::Document,
+            _pixels: &LayerPixels,
+        ) -> Result<Surface, mocraft_render::RenderError> {
+            Err(mocraft_render::RenderError::DeviceLost(
+                "test adapter removed".to_owned(),
+            ))
+        }
+    }
+
+    #[test]
+    fn composer_failure_falls_back_to_software_without_data_loss() {
+        let mut session = EngineSession::new_with_graphics(4, 4, "test", GraphicsMode::Software);
+        paint(&mut session, 1.0);
+        let expected = session.frame();
+        // Pretend the GPU renderer was active and then failed.
+        session.graphics = RenderState {
+            mode: GraphicsMode::Auto,
+            backend: GraphicsBackend::Gpu,
+            reason: None,
+            compositor: Box::new(FailingCompositor),
+        };
+        let fallback = session.frame();
+        assert_eq!(fallback.graphics.mode, GraphicsMode::Auto);
+        assert_eq!(fallback.graphics.backend, GraphicsBackend::Software);
+        assert!(
+            fallback
+                .graphics
+                .reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("adapter removed"))
+        );
+        assert_eq!(fallback.pixels, expected.pixels);
+        // Later frames stay on software with the same visible reason.
+        let next = session.frame();
+        assert_eq!(next.graphics.reason, fallback.graphics.reason);
+        assert_eq!(next.pixels, expected.pixels);
     }
 }

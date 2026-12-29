@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, command};
 
+use crate::engine::GraphicsMode;
+
 /// Unknown JSON keys are ignored on load (serde's default behavior).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
@@ -21,6 +23,9 @@ pub struct Settings {
     pub window_width: u32,
     #[serde(rename = "windowHeight")]
     pub window_height: u32,
+    /// Older settings files omit this field and load as `auto`.
+    #[serde(default)]
+    pub graphics: GraphicsMode,
 }
 
 impl Default for Settings {
@@ -33,6 +38,7 @@ impl Default for Settings {
             tool: "brush".into(),
             window_width: 1280,
             window_height: 800,
+            graphics: GraphicsMode::Auto,
         }
     }
 }
@@ -76,10 +82,18 @@ mod tests {
         assert_eq!(parsed.tool, "eraser");
         assert_eq!(parsed.window_width, 1024);
         assert_eq!(parsed.window_height, 768);
+        assert_eq!(parsed.graphics, GraphicsMode::Auto);
         let round = serde_json::to_value(&parsed).unwrap();
         assert_eq!(round["title"], "Sketch");
         assert_eq!(round["windowWidth"], 1024);
         assert_eq!(round["windowHeight"], 768);
+        assert_eq!(round["graphics"], "auto");
         assert!(round.get("futureKey").is_none());
+
+        let mut software = parsed;
+        software.graphics = GraphicsMode::Software;
+        let bytes = serde_json::to_vec(&software).unwrap();
+        let back: Settings = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(back.graphics, GraphicsMode::Software);
     }
 }

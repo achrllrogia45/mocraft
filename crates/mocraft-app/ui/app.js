@@ -53,6 +53,18 @@ function call(command, args) {
   return invoke ? invoke(command, args) : Promise.reject(new Error("no runtime"));
 }
 
+function applyGraphics(result) {
+  const info = result && result.graphics;
+  if (!info) return;
+  const select = el("graphics-mode");
+  if (info.mode === "auto" || info.mode === "software") select.value = info.mode;
+  let label = info.backend === "gpu" ? "GPU" : "Software";
+  if (info.backend === "software" && info.reason) label += " — " + info.reason;
+  const readout = el("graphics-readout");
+  readout.textContent = label;
+  readout.title = info.reason || label;
+}
+
 // Rust returns full RGBA frames; paint wholesale so the visible canvas mirrors engine state.
 function paintFrame(result) {
   if (!result || !Array.isArray(result.pixels)) throw new Error("invalid frame");
@@ -61,6 +73,7 @@ function paintFrame(result) {
   const bytes = Uint8ClampedArray.from(result.pixels);
   if (bytes.length !== width * height * 4) throw new Error("bad frame length");
   ctx.putImageData(new ImageData(bytes, width, height), 0, 0);
+  applyGraphics(result);
 }
 
 function snapshot() {
@@ -652,6 +665,7 @@ function currentSettings() {
   return {
     title: el("doc-title").value,
     tool: state.tool,
+    graphics: state.graphics,
     color: state.color,
     size: state.size,
     opacity: state.opacity / 100,
@@ -668,6 +682,10 @@ function applySettings(settings) {
   if (!settings || typeof settings !== "object") return;
   if (typeof settings.title === "string" && settings.title) el("doc-title").value = settings.title;
   if (settings.tool === "brush" || settings.tool === "eraser" || settings.tool === "select") setTool(settings.tool, true);
+  if (settings.graphics === "auto" || settings.graphics === "software") {
+    state.graphics = settings.graphics;
+    el("graphics-mode").value = settings.graphics;
+  }
   if (typeof settings.color === "string" && /^#[0-9a-f]{6}$/i.test(settings.color)) setColor(settings.color, true);
   if (Number.isFinite(settings.size)) {
     const size = Math.min(64, Math.max(1, Math.round(settings.size)));
@@ -761,6 +779,27 @@ el("redo").addEventListener("click", redo);
 el("clear").addEventListener("click", clear);
 el("save").addEventListener("click", save);
 el("doc-title").addEventListener("change", persistSettings);
+el("graphics-mode").addEventListener("change", (event) => {
+  if (enginePending > 0 || state.drawing) {
+    event.target.value = state.graphics;
+    announce("Finish the current stroke before changing graphics mode");
+    return;
+  }
+  const mode = event.target.value === "software" ? "software" : "auto";
+  const previous = state.graphics;
+  state.graphics = mode;
+  persistSettings();
+  if (!invoke || !engineReady) return;
+  call("set_graphics_mode", { mode }).then((frame) => {
+    paintFrame(frame);
+    announce("Graphics: " + (mode === "software" ? "Software" : "Auto"));
+  }).catch((error) => {
+    state.graphics = previous;
+    event.target.value = previous;
+    persistSettings();
+    announce("Graphics switch failed: " + (error.message || error));
+  });
+});
 
 layersList.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-command]");
@@ -838,6 +877,7 @@ function onDocumentReady(doc, title) {
   if (Number.isFinite(doc.width) && Number.isFinite(doc.height)) {
     el("doc-size").textContent = doc.width + " × " + doc.height;
   }
+  applyGraphics(doc);
   announce("Engine ready: " + title);
   refreshLayers();
 }
@@ -858,6 +898,13 @@ function applyRecovered(recovery) {
   refreshLayers();
 }
 
+function applyGraphicsPreference() {
+  if (!invoke || state.graphics !== "software") return Promise.resolve();
+  return call("set_graphics_mode", { mode: "software" })
+    .then((frame) => paintFrame(frame))
+    .catch(() => {});
+}
+
 function startEngine() {
   const fallbackTitle = el("doc-title").value.trim() || "Untitled painting";
   const startFresh = (title) => call("new_document", { width: W, height: H, title })
@@ -876,12 +923,18 @@ function startEngine() {
       return startFresh(el("doc-title").value.trim() || fallbackTitle);
     })
     .catch(() => startFresh(fallbackTitle))
-    .catch((error) => announce("Engine unavailable, using local drawing: " + (error.message || error)));
+    .catch((error) => announce("Engine unavailable, using local drawing: " + (error.message || error)))
+    .then(() => applyGraphicsPreference());
 }
 
 if (invoke) {
-  call("get_settings", {}).then(applySettings).catch(() => {}).then(() => { loadingSettings = false; });
-  startEngine();
+  call("get_settings", {})
+    .then(applySettings)
+    .catch(() => {})
+    .then(() => {
+      loadingSettings = false;
+      return startEngine();
+    });
   setInterval(() => {
     if (!engineReady || enginePending > 0 || state.drawing || !autosavePending) return;
     autosavePending = false;
@@ -896,5 +949,7 @@ if (invoke) {
   }, 15000);
 } else {
   disableLayers("Layers require the app");
+  el("graphics-mode").disabled = true;
+  el("graphics-readout").textContent = "Local";
   announce("Local drawing mode");
 }

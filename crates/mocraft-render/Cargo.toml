@@ -8,6 +8,8 @@ repository.workspace = true
 [dependencies]
 mocraft-core = { path = "../mocraft-core" }
 mocraft-raster = { path = "../mocraft-raster" }
+pollster = "1"
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "metal", "dx12"] }
 
 [lints]
 workspace = true

@@ -1,9 +1,55 @@
 //! Layer compositor: combines per-layer pixel surfaces into one document surface.
 
 use std::collections::HashMap;
+use std::fmt;
 
 use mocraft_core::{Document, LayerId, Size};
 use mocraft_raster::Surface;
+
+mod gpu;
+
+pub use gpu::GpuCompositor;
+
+/// Why a compositor could not produce a frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RenderError {
+    /// No usable graphics adapter was found.
+    NoAdapter,
+    /// The adapter was removed or the device was lost; the cause is shown to the user.
+    DeviceLost(String),
+    /// The document or layer pixels exceed the compositor's documented budget.
+    OverBudget(String),
+    /// Any other backend failure.
+    Backend(String),
+}
+
+impl fmt::Display for RenderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoAdapter => f.write_str("no GPU adapter available"),
+            Self::DeviceLost(reason) => write!(f, "GPU device lost: {reason}"),
+            Self::OverBudget(reason) => write!(f, "GPU memory budget exceeded: {reason}"),
+            Self::Backend(reason) => write!(f, "GPU backend error: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for RenderError {}
+
+/// A compositor implementation that turns document layers into a frame.
+pub trait Compositor: Send {
+    fn compose(&self, document: &Document, pixels: &LayerPixels) -> Result<Surface, RenderError>;
+}
+
+/// CPU compositor: the reference implementation, always available.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SoftwareCompositor;
+
+impl Compositor for SoftwareCompositor {
+    fn compose(&self, document: &Document, pixels: &LayerPixels) -> Result<Surface, RenderError> {
+        Ok(compose(document, pixels))
+    }
+}
 
 /// Pixel surfaces keyed by layer id.
 #[derive(Clone, Debug, Default)]

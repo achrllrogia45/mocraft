@@ -508,7 +508,7 @@ mod tests {
         assert!(outcome.recovered);
         assert_eq!(outcome.source, Some("snapshot"));
         assert!(outcome.notice.contains("Recovered"));
-        let restored = EngineSession::restore_project(outcome.project.expect("project"));
+        let mut restored = EngineSession::restore_project(outcome.project.expect("project"));
         assert_eq!(restored.frame(), expected_frame);
         assert_eq!(restored.list_layers(), expected_layers);
         assert_eq!(restored.selection(), expected_selection.as_ref());
@@ -526,7 +526,7 @@ mod tests {
             .expect("stroke");
         assert!(session.undo().changed);
         drop(session);
-        let restored = EngineSession::restore_project(
+        let mut restored = EngineSession::restore_project(
             recover(&data_dir, 10_000)
                 .project
                 .expect("snapshot after undo"),
@@ -544,7 +544,7 @@ mod tests {
         assert!(session.undo().changed);
         assert!(session.redo().changed);
         drop(session);
-        let restored = EngineSession::restore_project(
+        let mut restored = EngineSession::restore_project(
             recover(&data_dir, 10_000)
                 .project
                 .expect("snapshot after redo"),
@@ -580,7 +580,7 @@ mod tests {
         assert!(outcome.recovered);
         assert_eq!(outcome.source, Some("snapshot"));
         assert!(outcome.notice.contains("corrupt"));
-        let restored = EngineSession::restore_project(outcome.project.expect("fallback"));
+        let mut restored = EngineSession::restore_project(outcome.project.expect("fallback"));
         assert_eq!(restored.frame(), first_frame);
     }
 
@@ -597,7 +597,7 @@ mod tests {
         let outcome = recover(&data_dir, 500);
         assert!(outcome.recovered);
         assert_eq!(outcome.source, Some("autosave"));
-        let restored = EngineSession::restore_project(outcome.project.expect("project"));
+        let mut restored = EngineSession::restore_project(outcome.project.expect("project"));
         assert_eq!(restored.frame(), session.frame());
 
         let path = data_dir.join(AUTOSAVE_FILE);
@@ -709,7 +709,7 @@ mod tests {
         drop(fresh);
 
         let outcome = recover(&data_dir, 100);
-        let restored = EngineSession::restore_project(outcome.project.expect("project"));
+        let mut restored = EngineSession::restore_project(outcome.project.expect("project"));
         assert_eq!(restored.title(), "New");
         assert_eq!(restored.info().width, 6);
         assert!(restored.frame().pixels.iter().all(|byte| *byte == 0));

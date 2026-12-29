@@ -59,6 +59,38 @@ impl Surface {
         self.pixels[i] = crate::blend::blend_pixel(mode, self.pixels[i], src, opacity);
     }
 
+    /// Tightly packed RGBA8 bytes, row-major from the top-left.
+    #[must_use]
+    pub fn to_rgba(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(self.pixels.len() * 4);
+        for color in &self.pixels {
+            bytes.extend_from_slice(&[color.r, color.g, color.b, color.a]);
+        }
+        bytes
+    }
+
+    /// Build a surface from tightly packed RGBA8 bytes; `None` if the length mismatches.
+    #[must_use]
+    pub fn from_rgba(width: u32, height: u32, bytes: &[u8]) -> Option<Self> {
+        let width = usize::try_from(width).ok()?;
+        let height = usize::try_from(height).ok()?;
+        let expected = width.checked_mul(height)?.checked_mul(4)?;
+        if bytes.len() != expected {
+            return None;
+        }
+        let pixels = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| Color::rgba(pixel[0], pixel[1], pixel[2], pixel[3]))
+            .collect();
+        Some(Self {
+            width,
+            height,
+            pixels,
+        })
+    }
+
     fn index(&self, x: i32, y: i32) -> Option<usize> {
         if x < 0 || y < 0 {
             return None;
@@ -141,6 +173,19 @@ mod tests {
         surface.set(0, 0, Color::rgb(0, 0, 255));
         surface.blend(0, 0, Color::rgba(255, 0, 0, 128), BlendMode::Normal, 1.0);
         assert_eq!(surface.get(0, 0), Some(Color::rgba(128, 0, 127, 255)));
+    }
+
+    #[test]
+    fn rgba_bytes_round_trip_and_reject_wrong_length() {
+        let mut surface = Surface::new(2, 1);
+        let first = Color::rgba(1, 2, 3, 4);
+        let second = Color::rgba(250, 240, 230, 220);
+        surface.set(0, 0, first);
+        surface.set(1, 0, second);
+        let bytes = surface.to_rgba();
+        assert_eq!(bytes, vec![1, 2, 3, 4, 250, 240, 230, 220]);
+        assert_eq!(Surface::from_rgba(2, 1, &bytes), Some(surface));
+        assert_eq!(Surface::from_rgba(2, 2, &bytes), None);
     }
 
     #[test]
