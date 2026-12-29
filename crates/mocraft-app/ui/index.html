@@ -15,132 +15,235 @@
           <span class="brand-name">mocraft</span>
         </div>
         <div class="document">
-          <label class="sr-only" for="doc-title">Document title</label>
+          <label class="sr-only" for="doc-title" data-i18n="doc.titleLabel">Document title</label>
           <input id="doc-title" class="doc-title" value="Untitled painting" maxlength="64" spellcheck="false" />
-          <p class="doc-meta"><span id="doc-size">1280 × 800</span><span class="meta-dot" aria-hidden="true">·</span><span id="doc-state" class="doc-status">Ready</span><span id="recovery-badge" class="recovery-badge" hidden>Recovered</span><span id="recovery-notice" class="recovery-notice" role="status" hidden></span></p>
+          <p class="doc-meta"><span id="doc-size">1280 × 800</span><span class="meta-dot" aria-hidden="true">·</span><span id="doc-state" class="doc-status" data-i18n="doc.ready">Ready</span><span id="recovery-badge" class="recovery-badge" hidden data-i18n="doc.recovered">Recovered</span><span id="recovery-notice" class="recovery-notice" role="status" hidden></span></p>
         </div>
+        <button id="prefs-open" class="action-button prefs-open" type="button" data-i18n="prefs.open" data-i18n-title="prefs.openTitle" data-shortcut="prefs.open" title="Preferences">Preferences</button>
         <p class="sr-only" id="status" role="status" aria-live="polite"></p>
       </header>
 
-      <nav class="toolbar" aria-label="Drawing tools">
-        <div class="tool-group" role="group" aria-label="Tool">
-          <button id="brush-tool" class="tool-button is-active" type="button" aria-pressed="true" title="Brush (B)">
+      <nav class="toolbar" aria-label="Drawing tools" data-i18n-aria-label="toolbar.label">
+        <div class="tool-group" role="group" aria-label="Tool" data-i18n-aria-label="toolbar.toolGroup">
+          <button id="brush-tool" class="tool-button is-active" type="button" aria-pressed="true" title="Brush" data-i18n-title="tool.brush.title" data-shortcut="tool.brush">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15.5c-.8.5-1.5.3-1.8-.3-.2-.5 0-1.1.6-1.5L11.9 4l4.1 4.1-8.8 8.6c-.5.5-1.2.6-2 .5Z"/><path d="m11.9 4 1.3-1.4a1.5 1.5 0 0 1 2.2 0l1 1a1.5 1.5 0 0 1 0 2.2L15.9 8"/></svg>
-            <span>Brush</span>
+            <span data-i18n="tool.brush">Brush</span>
           </button>
-          <button id="eraser-tool" class="tool-button" type="button" aria-pressed="false" title="Eraser (E)">
+          <button id="eraser-tool" class="tool-button" type="button" aria-pressed="false" title="Eraser" data-i18n-title="tool.eraser.title" data-shortcut="tool.eraser">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.4 3.6a1.6 1.6 0 0 1 2.3 0l5.7 5.7a1.6 1.6 0 0 1 0 2.3l-4.7 4.7H5.2l-2.3-2.3a1.6 1.6 0 0 1 0-2.3L8.4 3.6Z"/><path d="M6.4 16.3h11"/></svg>
-            <span>Eraser</span>
+            <span data-i18n="tool.eraser">Eraser</span>
           </button>
-          <button id="select-tool" class="tool-button" type="button" aria-label="Rectangle select tool" aria-pressed="false" title="Rectangle select (S)">
+          <button id="select-tool" class="tool-button" type="button" aria-label="Rectangle select tool" data-i18n-aria-label="tool.selectLabel" aria-pressed="false" title="Rectangle select" data-i18n-title="tool.select.title" data-shortcut="tool.select">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5V4.2a.7.7 0 0 1 .7-.7h2.3m6 0h2.3a.7.7 0 0 1 .7.7v2.3m0 7v2.3a.7.7 0 0 1-.7.7h-2.3m-6 0H4.2a.7.7 0 0 1-.7-.7v-2.3"/><path d="M8 8h4v4H8z"/></svg>
-            <span>Select</span>
+            <span data-i18n="tool.select">Select</span>
           </button>
-          <button id="fill-tool" class="tool-button" type="button" aria-label="Bucket fill tool" aria-pressed="false" title="Bucket fill (G)">
+          <button id="fill-tool" class="tool-button" type="button" aria-label="Bucket fill tool" data-i18n-aria-label="tool.fillLabel" aria-pressed="false" title="Bucket fill" data-i18n-title="tool.fill.title" data-shortcut="tool.fill">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10.2 10 3.7l6.3 6.3a1.4 1.4 0 0 1 0 2l-4.3 4.3a1.4 1.4 0 0 1-2 0L3.5 12.2a1.4 1.4 0 0 1 0-2Z"/><path d="M14.4 4.1c.6-.7 1.5-1 2.2-.5.7.5.5 1.6-.3 2.3"/><circle cx="7.3" cy="12.9" r="1"/><circle cx="10.1" cy="15" r=".8"/></svg>
-            <span>Fill</span>
+            <span data-i18n="tool.fill">Fill</span>
           </button>
         </div>
 
-        <div class="tool-group swatches" role="group" aria-label="Color presets">
-          <button class="swatch" type="button" style="--swatch: #22201e" aria-label="Ink" aria-pressed="true" title="Ink"></button>
-          <button class="swatch" type="button" style="--swatch: #b4482f" aria-label="Vermilion" aria-pressed="false" title="Vermilion"></button>
-          <button class="swatch" type="button" style="--swatch: #c98b2e" aria-label="Ochre" aria-pressed="false" title="Ochre"></button>
-          <button class="swatch" type="button" style="--swatch: #3d6b62" aria-label="Pine" aria-pressed="false" title="Pine"></button>
-          <button class="swatch" type="button" style="--swatch: #355d8c" aria-label="Indigo" aria-pressed="false" title="Indigo"></button>
-          <button class="swatch" type="button" style="--swatch: #f6f2ea" aria-label="Chalk" aria-pressed="false" title="Chalk"></button>
+        <div class="tool-group swatches" role="group" aria-label="Color presets" data-i18n-aria-label="colors.presets">
+          <button class="swatch" type="button" style="--swatch: #22201e" aria-label="Ink" data-i18n-aria-label="color.ink" aria-pressed="true" title="Ink" data-i18n-title="color.ink"></button>
+          <button class="swatch" type="button" style="--swatch: #b4482f" aria-label="Vermilion" data-i18n-aria-label="color.vermilion" aria-pressed="false" title="Vermilion" data-i18n-title="color.vermilion"></button>
+          <button class="swatch" type="button" style="--swatch: #c98b2e" aria-label="Ochre" data-i18n-aria-label="color.ochre" aria-pressed="false" title="Ochre" data-i18n-title="color.ochre"></button>
+          <button class="swatch" type="button" style="--swatch: #3d6b62" aria-label="Pine" data-i18n-aria-label="color.pine" aria-pressed="false" title="Pine" data-i18n-title="color.pine"></button>
+          <button class="swatch" type="button" style="--swatch: #355d8c" aria-label="Indigo" data-i18n-aria-label="color.indigo" aria-pressed="false" title="Indigo" data-i18n-title="color.indigo"></button>
+          <button class="swatch" type="button" style="--swatch: #f6f2ea" aria-label="Chalk" data-i18n-aria-label="color.chalk" aria-pressed="false" title="Chalk" data-i18n-title="color.chalk"></button>
         </div>
 
         <div class="tool-group custom-color">
-          <label for="color-input">Color</label>
+          <label for="color-input" data-i18n="color.label">Color</label>
           <span class="color-well">
-            <input id="color-input" type="color" value="#22201e" aria-label="Custom brush color" />
+            <input id="color-input" type="color" value="#22201e" aria-label="Custom brush color" data-i18n-aria-label="color.custom" />
           </span>
           <output id="color-value" for="color-input">#22201E</output>
         </div>
 
         <div class="tool-group range-group">
-          <label for="size-input">Size <output id="size-value" for="size-input">8 px</output></label>
+          <label for="size-input"><span data-i18n="field.size">Size</span> <output id="size-value" for="size-input">8 px</output></label>
           <input id="size-input" type="range" min="1" max="64" value="8" />
         </div>
 
         <div class="tool-group range-group">
-          <label for="opacity-input">Opacity <output id="opacity-value" for="opacity-input">100%</output></label>
+          <label for="opacity-input"><span data-i18n="field.opacity">Opacity</span> <output id="opacity-value" for="opacity-input">100%</output></label>
           <input id="opacity-input" type="range" min="5" max="100" value="100" step="5" />
         </div>
 
         <div class="tool-group range-group fill-options">
-          <label for="tolerance-input">Tolerance <output id="tolerance-value" for="tolerance-input">0</output></label>
-          <input id="tolerance-input" type="range" min="0" max="255" value="0" aria-label="Bucket fill tolerance" />
-          <label class="sr-only" for="fill-scope">Bucket fill scope</label>
-          <select id="fill-scope" aria-label="Bucket fill scope" title="Sample source for bucket fill">
-            <option value="active">Active layer</option>
-            <option value="merged">Merged</option>
+          <label for="tolerance-input"><span data-i18n="field.tolerance">Tolerance</span> <output id="tolerance-value" for="tolerance-input">0</output></label>
+          <input id="tolerance-input" type="range" min="0" max="255" value="0" aria-label="Bucket fill tolerance" data-i18n-aria-label="fill.toleranceInput" />
+          <label class="sr-only" for="fill-scope" data-i18n="fill.scope">Bucket fill scope</label>
+          <select id="fill-scope" aria-label="Bucket fill scope" data-i18n-aria-label="fill.scope" title="Sample source for bucket fill" data-i18n-title="fill.scopeTitle">
+            <option value="active" data-i18n="fill.active">Active layer</option>
+            <option value="merged" data-i18n="fill.merged">Merged</option>
           </select>
         </div>
 
         <div class="tool-group actions">
-          <button id="copy" class="action-button" type="button" aria-label="Copy image to clipboard" title="Copy image to clipboard (Ctrl/Cmd+C)">Copy</button>
-          <button id="paste" class="action-button" type="button" aria-label="Paste image from clipboard" title="Paste image from clipboard (Ctrl/Cmd+V)">Paste</button>
-          <button id="open" class="action-button" type="button" aria-label="Open a saved project" title="Open a saved project">Open</button>
-          <button id="undo" class="action-button" type="button" disabled title="Undo (Ctrl/Cmd+Z)">Undo</button>
-          <button id="redo" class="action-button" type="button" disabled title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
-          <button id="clear" class="action-button" type="button" title="Clear the canvas">Clear</button>
-          <button id="clear-selection" class="action-button" type="button" aria-label="Clear selection" disabled title="Erase pixels inside the selection (Delete)">Clear selection</button>
-          <button id="save-project" class="action-button" type="button" aria-label="Save project to file" title="Save the project to a file (Ctrl/Cmd+P)">Save project</button>
-          <button id="save" class="action-button action-primary" type="button" title="Download as PNG (Ctrl/Cmd+S)">Save PNG</button>
+          <button id="copy" class="action-button" type="button" aria-label="Copy image to clipboard" data-i18n-aria-label="action.copyAria" title="Copy image to clipboard" data-i18n-title="action.copyTitle" data-shortcut="edit.copy" data-i18n="action.copy">Copy</button>
+          <button id="paste" class="action-button" type="button" aria-label="Paste image from clipboard" data-i18n-aria-label="action.pasteAria" title="Paste image from clipboard" data-i18n-title="action.pasteTitle" data-shortcut="edit.paste" data-i18n="action.paste">Paste</button>
+          <button id="open" class="action-button" type="button" aria-label="Open a saved project" data-i18n-aria-label="action.openTitle" title="Open a saved project" data-i18n-title="action.openTitle" data-i18n="action.open">Open</button>
+          <button id="undo" class="action-button" type="button" disabled title="Undo" data-i18n-title="action.undoTitle" data-shortcut="edit.undo" data-i18n="action.undo">Undo</button>
+          <button id="redo" class="action-button" type="button" disabled title="Redo" data-i18n-title="action.redoTitle" data-shortcut="edit.redo" data-i18n="action.redo">Redo</button>
+          <button id="clear" class="action-button" type="button" title="Clear the canvas" data-i18n-title="action.clearTitle" data-i18n="action.clear">Clear</button>
+          <button id="clear-selection" class="action-button" type="button" aria-label="Clear selection" data-i18n-aria-label="action.clearSelection" disabled title="Erase pixels inside the selection" data-i18n-title="action.clearSelectionTitle" data-shortcut="selection.clear" data-i18n="action.clearSelection">Clear selection</button>
+          <button id="save-project" class="action-button" type="button" aria-label="Save project to file" data-i18n-aria-label="action.saveProjectAria" title="Save the project to a file" data-i18n-title="action.saveProjectTitle" data-shortcut="file.saveProject" data-i18n="action.saveProject">Save project</button>
+          <button id="save" class="action-button action-primary" type="button" title="Download as PNG" data-i18n-title="action.saveTitle" data-shortcut="file.save" data-i18n="action.save">Save PNG</button>
         </div>
       </nav>
 
       <main class="workspace">
-        <section class="stage" aria-label="Canvas">
+        <section class="stage" aria-label="Canvas" data-i18n-aria-label="stage.canvas">
           <div class="sheet">
-            <canvas id="canvas" width="1280" height="800" aria-label="Painting canvas" aria-describedby="empty-hint" tabindex="0"></canvas>
+            <canvas id="canvas" width="1280" height="800" aria-label="Painting canvas" data-i18n-aria-label="canvas.label" aria-describedby="empty-hint" tabindex="0"></canvas>
             <div id="selection-overlay" class="selection-overlay" aria-hidden="true" hidden></div>
             <div id="empty-hint" class="empty-hint">
               <span class="hint-rule"></span>
-              <p>Your canvas is ready</p>
-              <span class="hint-sub">Drag to draw · B brush · E eraser · S select · G fill</span>
+              <p data-i18n="hint.ready">Your canvas is ready</p>
+              <span id="empty-hint-sub" class="hint-sub">Drag to draw</span>
             </div>
           </div>
         </section>
 
         <aside class="layers-panel" aria-labelledby="layers-title">
           <div class="panel-head">
-            <h2 id="layers-title">Layers</h2>
-            <span id="layers-count" class="panel-count" aria-label="Layer count"><span class="sr-only">Layer count: </span>1</span>
+            <h2 id="layers-title" data-i18n="layers.title">Layers</h2>
+            <span id="layers-count" class="panel-count" aria-label="Layer count" data-i18n-aria-label="layers.countLabel">1</span>
           </div>
-          <ol id="layers-list" class="layers-list" aria-label="Layers, top first"></ol>
-          <p id="layers-empty" class="panel-note" hidden>No layers in this document.</p>
+          <ol id="layers-list" class="layers-list" aria-label="Layers, top first" data-i18n-aria-label="layers.listLabel"></ol>
+          <p id="layers-empty" class="panel-note" hidden data-i18n="layers.empty">No layers in this document.</p>
           <div class="panel-actions">
-            <button id="layer-add" class="action-button" type="button" title="Add a new layer above the active layer">Add layer</button>
-            <button id="layer-remove" class="action-button" type="button" aria-label="Remove active layer" disabled title="Remove the active layer">Remove</button>
+            <button id="layer-add" class="action-button" type="button" title="Add a new layer above the active layer" data-i18n-title="layers.addTitle" data-i18n="layers.add">Add layer</button>
+            <button id="layer-remove" class="action-button" type="button" aria-label="Remove active layer" data-i18n-aria-label="layers.removeAria" disabled title="Remove the active layer" data-i18n-title="layers.removeTitle" data-i18n="layers.remove">Remove</button>
           </div>
           <div class="panel-controls">
-            <label class="layer-field" for="layer-opacity">Opacity <output id="layer-opacity-value" for="layer-opacity">100%</output></label>
-            <input id="layer-opacity" type="range" min="0" max="100" step="5" value="100" aria-label="Active layer opacity" />
-            <label class="layer-field" for="layer-blend">Blend mode</label>
-            <select id="layer-blend" aria-label="Active layer blend mode">
-              <option value="normal">Normal</option>
-              <option value="multiply">Multiply</option>
-              <option value="screen">Screen</option>
-              <option value="erase">Erase</option>
+            <label class="layer-field" for="layer-opacity"><span data-i18n="field.opacity">Opacity</span> <output id="layer-opacity-value" for="layer-opacity">100%</output></label>
+            <input id="layer-opacity" type="range" min="0" max="100" step="5" value="100" aria-label="Active layer opacity" data-i18n-aria-label="layers.opacityInput" />
+            <label class="layer-field" for="layer-blend" data-i18n="layers.blend">Blend mode</label>
+            <select id="layer-blend" aria-label="Active layer blend mode" data-i18n-aria-label="layers.blendInput">
+              <option value="normal" data-i18n="blend.normal">Normal</option>
+              <option value="multiply" data-i18n="blend.multiply">Multiply</option>
+              <option value="screen" data-i18n="blend.screen">Screen</option>
+              <option value="erase" data-i18n="blend.erase">Erase</option>
             </select>
           </div>
-          <p id="layers-note" class="panel-note">Layers require the app.</p>
+          <p id="layers-note" class="panel-note" data-i18n="layers.note">Layers require the app.</p>
         </aside>
       </main>
 
       <footer class="statusbar">
-        <span class="status-item"><span class="status-key">Tool</span><span id="tool-readout">Brush</span></span>
-        <span class="status-item"><span class="status-key">Color</span><span id="ink-readout">#22201E</span></span>
-        <span class="status-item"><span class="status-key">Size</span><span id="size-readout">8 px</span></span>
-        <span class="status-item"><span class="status-key">Opacity</span><span id="opacity-readout">100%</span></span>
-        <span class="status-item"><span class="status-key">Graphics</span><select id="graphics-mode" class="status-select" aria-label="Graphics mode"><option value="auto" selected>Auto</option><option value="software">Software</option></select><span id="graphics-readout">—</span></span>
-        <span class="status-item"><span class="status-key">Input</span><span id="input-readout" aria-label="Input capabilities">pointer</span></span>
-        <span class="status-item status-hint">Ctrl/Cmd+Z undo · S select · G fill · Delete clear selection · Ctrl/Cmd+S save PNG</span>
+        <span class="status-item"><span class="status-key" data-i18n="status.tool">Tool</span><span id="tool-readout" data-i18n="tool.brush">Brush</span></span>
+        <span class="status-item"><span class="status-key" data-i18n="status.color">Color</span><span id="ink-readout">#22201E</span></span>
+        <span class="status-item"><span class="status-key" data-i18n="status.size">Size</span><span id="size-readout">8 px</span></span>
+        <span class="status-item"><span class="status-key" data-i18n="status.opacity">Opacity</span><span id="opacity-readout">100%</span></span>
+        <span class="status-item"><span class="status-key" data-i18n="status.graphics">Graphics</span><select id="graphics-mode" class="status-select" aria-label="Graphics mode" data-i18n-aria-label="graphics.mode"><option value="auto" selected data-i18n="graphics.auto">Auto</option><option value="software" data-i18n="graphics.software">Software</option></select><span id="graphics-readout">—</span></span>
+        <span class="status-item"><span class="status-key" data-i18n="status.input">Input</span><span id="input-readout" aria-label="Input capabilities" data-i18n-aria-label="input.capabilities">pointer</span></span>
+        <span id="status-hint" class="status-hint"></span>
       </footer>
     </div>
+
+    <dialog id="language-dialog" class="language-dialog" aria-labelledby="language-title">
+      <div class="language-panel">
+        <span class="brand-mark" aria-hidden="true"><span></span></span>
+        <h2 id="language-title" data-i18n="language.title">Choose your language</h2>
+        <p class="panel-note" data-i18n="language.body">You can change this later in Preferences.</p>
+        <div class="language-options">
+          <button type="button" class="language-option" data-language="en">English</button>
+          <button type="button" class="language-option" data-language="es">Español</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="preferences-dialog" class="prefs-dialog" aria-labelledby="prefs-title">
+      <div class="prefs-shell">
+        <header class="prefs-head">
+          <h2 id="prefs-title" data-i18n="prefs.title">Preferences</h2>
+          <button id="prefs-close" class="prefs-close" type="button" aria-label="Close" data-i18n-aria-label="prefs.close" title="Close" data-i18n-title="prefs.close">×</button>
+        </header>
+        <div class="prefs-body">
+          <section class="prefs-section" aria-labelledby="prefs-canvas-title">
+            <h3 id="prefs-canvas-title" data-i18n="prefs.canvasSection">Canvas</h3>
+            <div class="prefs-field">
+              <label for="prefs-background" data-i18n="prefs.background">Default background</label>
+              <span class="prefs-color">
+                <input id="prefs-background" type="color" value="#f6f2e9" aria-label="Default canvas background" data-i18n-aria-label="prefs.backgroundInput" />
+                <output id="prefs-background-value" for="prefs-background">#F6F2E9</output>
+              </span>
+            </div>
+          </section>
+
+          <section class="prefs-section" aria-labelledby="prefs-graphics-title">
+            <h3 id="prefs-graphics-title" data-i18n="prefs.graphicsSection">Graphics</h3>
+            <div class="prefs-field">
+              <label for="prefs-graphics" data-i18n="prefs.renderer">Renderer</label>
+              <select id="prefs-graphics">
+                <option value="auto" data-i18n="graphics.auto">Auto</option>
+                <option value="software" data-i18n="graphics.software">Software</option>
+              </select>
+            </div>
+          </section>
+
+          <section class="prefs-section" aria-labelledby="prefs-brush-title">
+            <h3 id="prefs-brush-title" data-i18n="prefs.brushSection">Brush defaults</h3>
+            <div class="prefs-field">
+              <label for="prefs-brush-size"><span data-i18n="prefs.defaultSize">Default size</span> <output id="prefs-brush-size-value" for="prefs-brush-size">8 px</output></label>
+              <input id="prefs-brush-size" type="range" min="1" max="64" step="1" value="8" />
+            </div>
+            <div class="prefs-field">
+              <label for="prefs-brush-opacity"><span data-i18n="prefs.defaultOpacity">Default opacity</span> <output id="prefs-brush-opacity-value" for="prefs-brush-opacity">100%</output></label>
+              <input id="prefs-brush-opacity" type="range" min="5" max="100" step="5" value="100" />
+            </div>
+            <div class="prefs-field">
+              <label for="prefs-brush-softness"><span data-i18n="prefs.defaultSoftness">Default softness</span> <output id="prefs-brush-softness-value" for="prefs-brush-softness">0%</output></label>
+              <input id="prefs-brush-softness" type="range" min="0" max="100" step="5" value="0" />
+            </div>
+          </section>
+
+          <section class="prefs-section" aria-labelledby="prefs-language-title">
+            <h3 id="prefs-language-title" data-i18n="prefs.languageSection">Language</h3>
+            <div class="prefs-field">
+              <label for="prefs-language" data-i18n="prefs.language">Interface language</label>
+              <select id="prefs-language">
+                <option value="en">English</option>
+                <option value="es">Español</option>
+              </select>
+            </div>
+          </section>
+
+          <section class="prefs-section" aria-labelledby="prefs-scale-title">
+            <h3 id="prefs-scale-title" data-i18n="prefs.scaleSection">Interface</h3>
+            <div class="prefs-field">
+              <label for="prefs-scale" data-i18n="prefs.scale">Interface scale</label>
+              <select id="prefs-scale">
+                <option value="0.75">75%</option>
+                <option value="1" selected>100%</option>
+                <option value="1.25">125%</option>
+                <option value="1.5">150%</option>
+                <option value="2">200%</option>
+              </select>
+            </div>
+          </section>
+
+          <section class="prefs-section prefs-shortcuts" aria-labelledby="prefs-shortcuts-title">
+            <h3 id="prefs-shortcuts-title" data-i18n="prefs.shortcutsSection">Shortcuts</h3>
+            <p class="panel-note" data-i18n="prefs.shortcutsIntro">Select a shortcut, then press the new key combination. Press Escape to cancel.</p>
+            <ul id="prefs-shortcuts-list" class="shortcut-list" aria-label="Shortcut bindings" data-i18n-aria-label="prefs.shortcutsList"></ul>
+            <p id="prefs-shortcuts-summary" class="panel-note"></p>
+          </section>
+
+          <p id="prefs-error" class="form-error" role="alert" hidden></p>
+          <p id="prefs-local-note" class="panel-note" hidden data-i18n="prefs.localNote">Running without the app: preferences are not persisted.</p>
+        </div>
+        <footer class="prefs-foot">
+          <button id="prefs-cancel" class="action-button" type="button" data-i18n="prefs.cancel">Cancel</button>
+          <button id="prefs-save" class="action-button action-primary" type="button" data-i18n="prefs.save">Save</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <script src="i18n.js"></script>
+    <script src="shortcuts.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
