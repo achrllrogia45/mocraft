@@ -1,5 +1,6 @@
 mod engine;
 mod host;
+mod input;
 mod settings;
 
 use crate::engine::{
@@ -174,6 +175,11 @@ fn deselect(state: tauri::State<'_, EngineState>) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn input_capabilities(state: tauri::State<'_, input::InputState>) -> input::InputCapabilities {
+    state.capabilities()
+}
+
 pub fn run() {
     let engine = EngineState(std::sync::Mutex::new(engine::EngineSession::new(
         DEFAULT_WIDTH,
@@ -184,6 +190,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(engine)
         .manage(host::PickedPaths::default())
+        .manage(input::InputState::from_env())
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
             settings::set_settings,
@@ -210,6 +217,7 @@ pub fn run() {
             select_rect,
             clear_selection,
             deselect,
+            input_capabilities,
         ])
         .run(tauri::generate_context!())
         .expect("error while running mocraft");

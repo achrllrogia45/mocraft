@@ -248,6 +248,40 @@ function refreshLayers() {
   });
 }
 
+function renderInputCapabilities(caps) {
+  const readout = el("input-readout");
+  if (!caps || caps.backend !== "helper") {
+    const label = "pointer";
+    readout.textContent = label;
+    readout.title = Array.isArray(caps && caps.notes) && caps.notes.length
+      ? caps.notes.join(" · ")
+      : "Generic pointer input";
+    readout.setAttribute("aria-label", "Input: " + label);
+    return;
+  }
+  const features = [];
+  if (caps.pressure) features.push("pressure");
+  if (caps.tilt) features.push("tilt");
+  if (caps.coalesced) features.push("coalesced");
+  const label = features.length ? "tablet (" + features.join(", ") + ")" : "tablet (partial)";
+  const details = [];
+  if (caps.droppedPackets > 0) details.push(caps.droppedPackets + " dropped packets");
+  if (Array.isArray(caps.notes)) details.push(...caps.notes);
+  readout.textContent = label;
+  readout.title = details.length ? details.join(" · ") : "Optional pen helper connected";
+  readout.setAttribute("aria-label", "Input: " + label + (details.length ? ". " + details.join(". ") : ""));
+}
+
+function refreshInputCapabilities() {
+  if (!invoke) {
+    renderInputCapabilities(null);
+    return Promise.resolve();
+  }
+  return call("input_capabilities", {}).then(renderInputCapabilities).catch(() => {
+    renderInputCapabilities(null);
+  });
+}
+
 function setupSurface() {
   setSelection(null);
   ctx.fillStyle = paper;
@@ -777,6 +811,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 setupSurface();
+refreshInputCapabilities();
 if (invoke) loadingSettings = true;
 setColor(state.color, true);
 
