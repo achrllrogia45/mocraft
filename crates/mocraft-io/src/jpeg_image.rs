@@ -236,7 +236,7 @@ mod tests {
             }
             bits.push('0'); // AC end-of-block
         }
-        while bits.len() % 8 != 0 {
+        while !bits.len().is_multiple_of(8) {
             bits.push('1');
         }
         for chunk in bits.as_bytes().chunks(8) {
