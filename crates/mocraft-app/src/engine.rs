@@ -1400,11 +1400,11 @@ mod tests {
             graphics: session.graphics.info(),
         };
         assert_eq!(
-            pixel_at(&cropped, (blue.0 - left as usize), (blue.1 - top as usize)),
+            pixel_at(&cropped, blue.0 - left as usize, blue.1 - top as usize),
             [0, 0, 0, 0]
         );
         assert_eq!(
-            pixel_at(&cropped, (red.0 - left as usize), (red.1 - top as usize)),
+            pixel_at(&cropped, red.0 - left as usize, red.1 - top as usize),
             [255, 0, 0, 255]
         );
     }
