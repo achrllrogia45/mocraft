@@ -8,6 +8,8 @@ mod settings;
 mod timelapse;
 mod views;
 
+use mocraft_io::print::{PaperSize, PrintOptions, render_print_pdf};
+use mocraft_raster::Surface;
 use tauri::{Emitter, Manager};
 
 use crate::engine::{
@@ -391,6 +393,20 @@ fn export_png(state: tauri::State<'_, EngineState>) -> Result<Vec<u8>, String> {
     session.export_png()
 }
 
+/// `shortcut: fixed default print settings; print preview UI and options deferred.`
+#[tauri::command]
+fn export_print_pdf(state: tauri::State<'_, EngineState>) -> Result<Vec<u8>, String> {
+    let frame = state.0.lock().map_err(|e| e.to_string())?.frame();
+    let surface = Surface::from_rgba(frame.width, frame.height, &frame.pixels)
+        .ok_or_else(|| "invalid composited frame".to_owned())?;
+    let options = PrintOptions {
+        paper: PaperSize::A4,
+        landscape: false,
+        margin_pt: 36.0,
+    };
+    render_print_pdf(&surface, &options).map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 fn set_graphics_mode(
     app: tauri::AppHandle,
@@ -698,6 +714,7 @@ pub fn run() {
             redo,
             clear_active_layer,
             export_png,
+            export_print_pdf,
             set_graphics_mode,
             export_project,
             import_project,

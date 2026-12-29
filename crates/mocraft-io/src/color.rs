@@ -224,6 +224,65 @@ pub fn discover_profiles() -> Vec<IccProfile> {
     discover_profiles_in(&dirs)
 }
 
+/// Discover installed proof-profile files across platform-standard directories.
+///
+/// Returns sorted `.icc`/`.icm` regular-file paths; missing or unreadable roots
+/// are skipped, never an error.
+#[must_use]
+pub fn discover_proof_profiles() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    #[cfg(target_os = "linux")]
+    {
+        roots.push(PathBuf::from("/usr/share/color/icc"));
+        roots.push(PathBuf::from("/usr/local/share/color/icc"));
+        roots.push(PathBuf::from("/usr/share/color/icc/colord"));
+        if let Some(home) = std::env::var_os("HOME") {
+            roots.push(PathBuf::from(home).join(".local/share/icc"));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        roots.push(PathBuf::from("/Library/ColorSync/Profiles"));
+        roots.push(PathBuf::from("/System/Library/ColorSync/Profiles"));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(windir) = std::env::var_os("WINDIR") {
+            roots.push(PathBuf::from(windir).join("System32/spool/drivers/color"));
+        }
+    }
+    discover_proof_profiles_in(&roots)
+}
+
+/// Discover sorted `.icc`/`.icm` regular files directly inside `roots`.
+///
+/// Duplicate roots are deduplicated; missing or unreadable directories yield no entries.
+#[must_use]
+pub fn discover_proof_profiles_in(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut visited = HashSet::new();
+    for root in roots {
+        let Ok(canonical) = fs::canonicalize(root) else {
+            continue;
+        };
+        if !visited.insert(canonical) {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() && has_profile_extension(&path) {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files.dedup();
+    files
+}
+
 fn discover_profiles_in(dirs: &[PathBuf]) -> Vec<IccProfile> {
     let mut files = Vec::new();
     let mut visited = HashSet::new();
@@ -505,6 +564,32 @@ mod tests {
         assert_eq!(pixels[1].a, 200);
         let mut one = [Color::TRANSPARENT];
         assert!(transform.transform_pixels(&input, &mut one).is_err());
+    }
+
+    #[test]
+    fn proof_profile_discovery_returns_sorted_files_and_skips_junk_and_missing_roots() {
+        let base = std::env::temp_dir().join(format!(
+            "mocraft-proof-profiles-{}-{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("profiles");
+        fs::create_dir_all(root.join("nested")).expect("create temp dir");
+        for name in ["b.icm", "a.icc", "notes.txt", "c.ICC"] {
+            fs::write(root.join(name), b"fake profile").expect("write fixture");
+        }
+        fs::write(root.join("nested/d.icc"), b"fake nested").expect("write nested fixture");
+
+        let missing = base.join("missing");
+        let found = discover_proof_profiles_in(&[root.clone(), missing, root.clone()]);
+        let _ = fs::remove_dir_all(&base);
+
+        assert_eq!(
+            found,
+            vec![root.join("a.icc"), root.join("b.icm"), root.join("c.ICC")]
+        );
+        assert!(discover_proof_profiles_in(&[base.join("missing")]).is_empty());
     }
 
     #[test]
