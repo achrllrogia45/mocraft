@@ -26,6 +26,8 @@ body {
   color: var(--chrome-text);
   background: var(--chrome);
   -webkit-font-smoothing: antialiased;
+  /* shortcut: CSS zoom scales the whole chrome; move to rem tokens if fractional layout is needed. */
+  zoom: var(--ui-scale, 1);
 }
 
 ::selection { background: #c98b2e55; color: #fff; }
@@ -637,6 +639,282 @@ canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .panel-controls { max-width: 420px; }
   .panel-note { max-width: 420px; }
   .layers-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+}
+
+/* Preferences and first-launch language dialogs */
+.prefs-open { margin-left: auto; }
+
+dialog {
+  color: var(--chrome-text);
+}
+
+dialog::backdrop {
+  background: #11120fcc;
+}
+
+.prefs-dialog,
+.language-dialog {
+  padding: 0;
+  border: 1px solid var(--chrome-line);
+  border-radius: 10px;
+  background: var(--chrome-raised);
+  color: var(--chrome-text);
+  box-shadow: 0 24px 64px #0009, 0 0 0 1px #0006;
+  max-width: 92vw;
+}
+
+.prefs-dialog {
+  width: min(560px, 92vw);
+  max-height: min(88vh, 720px);
+}
+
+.prefs-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: min(88vh, 720px);
+}
+
+.prefs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 12px 20px;
+  border-bottom: 1px solid var(--chrome-line);
+}
+
+.prefs-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.prefs-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--chrome-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.prefs-close:hover {
+  color: var(--chrome-text);
+  background: #41423b;
+  border-color: #5a5b52;
+}
+
+.prefs-body {
+  display: grid;
+  gap: 16px;
+  padding: 16px 20px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.prefs-section {
+  display: grid;
+  gap: 9px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--chrome-line);
+}
+
+.prefs-section h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--chrome-muted);
+}
+
+.prefs-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(130px, 200px);
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.prefs-field > label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--chrome-text);
+}
+
+.prefs-field output {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--chrome-muted);
+}
+
+.prefs-field select {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--chrome-text);
+  background: #34352f;
+  border: 1px solid #44453e;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.prefs-field select:hover { border-color: #5a5b52; background: #3a3b35; }
+.prefs-field select:disabled { color: #77786f; cursor: not-allowed; }
+
+.prefs-field input[type="range"] { width: 100%; }
+
+.prefs-color {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.prefs-color input[type="color"] {
+  width: 36px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid #5a5b52;
+  border-radius: var(--radius);
+  background: none;
+  cursor: pointer;
+}
+
+.shortcut-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shortcut-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(104px, auto) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  background: #2f302b;
+  border: 1px solid var(--chrome-line);
+  border-radius: var(--radius);
+}
+
+.shortcut-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shortcut-combo {
+  height: 28px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--chrome-text);
+  white-space: nowrap;
+  background: #3a3b35;
+  border: 1px solid #4c4d45;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.shortcut-combo:hover { background: #45463f; border-color: #62635a; }
+
+.shortcut-combo.is-listening {
+  color: #f7e7c9;
+  background: #4a4130;
+  border-color: var(--accent);
+}
+
+.shortcut-reset { height: 28px; padding: 0 9px; font-size: 12px; }
+
+.form-error {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #f3c7bd;
+  background: #46251f;
+  border: 1px solid #8a4133;
+  border-radius: var(--radius);
+}
+
+.form-error[hidden] { display: none; }
+
+.prefs-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  background: var(--chrome);
+  border-top: 1px solid var(--chrome-line);
+  border-radius: 0 0 9px 9px;
+}
+
+.language-dialog { width: min(380px, 92vw); }
+
+.language-panel {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 26px 24px 24px;
+  text-align: center;
+}
+
+.language-panel h2 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+
+.language-panel .panel-note { max-width: 30ch; }
+
+.language-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  margin-top: 10px;
+}
+
+.language-option {
+  height: 40px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--chrome-text);
+  background: #34352f;
+  border: 1px solid #44453e;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.language-option:hover { background: #41423b; border-color: var(--accent); }
+.language-option:active { background: #4a4130; }
+
+@media (max-width: 560px) {
+  .prefs-field { grid-template-columns: minmax(0, 1fr); }
+  .prefs-color { justify-content: flex-start; }
+  .shortcut-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .shortcut-row .shortcut-name { grid-column: 1 / -1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

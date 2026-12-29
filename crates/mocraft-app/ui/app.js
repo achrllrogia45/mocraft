@@ -1,5 +1,9 @@
 "use strict";
 
+const I18n = window.MocraftI18n;
+const Shortcuts = window.MocraftShortcuts;
+const IS_MAC = /mac|iphone|ipad/i.test((navigator.platform || "") + " " + (navigator.userAgent || ""));
+
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d", { willReadFrequently: true });
 const el = (id) => document.getElementById(id);
@@ -12,11 +16,40 @@ const HISTORY_LIMIT = 20;
 const undoStack = [];
 const redoStack = [];
 
+function defaultPreferences() {
+  return {
+    canvas: { background: "#f6f2e9" },
+    graphics: "auto",
+    brush: { size: 8, opacity: 1, softness: 0 },
+    shortcuts: {},
+    language: "en",
+    languageChosen: false,
+    uiScale: 1,
+  };
+}
+
+function clonePreferences(prefs) {
+  return {
+    canvas: { background: prefs.canvas.background },
+    graphics: prefs.graphics,
+    brush: {
+      size: prefs.brush.size,
+      opacity: prefs.brush.opacity,
+      softness: prefs.brush.softness,
+    },
+    shortcuts: { ...prefs.shortcuts },
+    language: prefs.language,
+    languageChosen: prefs.languageChosen,
+    uiScale: prefs.uiScale,
+  };
+}
+
 const state = {
   tool: "brush",
   color: "#22201e",
   size: 8,
   opacity: 100,
+  softness: 0,
   tolerance: 0,
   fillScope: "active",
   drawing: false,
@@ -28,9 +61,11 @@ const state = {
   selecting: false,
   selectId: null,
   selectStart: null,
+  graphics: "auto",
+  preferences: defaultPreferences(),
 };
 
-const paper = "#f6f2e9";
+let paper = "#f6f2e9";
 
 // Bound once at load; absent in plain browsers, where the JS canvas path is the whole engine.
 const invoke = (() => {
@@ -43,7 +78,77 @@ let loadingSettings = false;
 let enginePending = 0;
 let autosavePending = false;
 let engineQueue = Promise.resolve();
+let lastGraphicsInfo = null;
+let lastInputCaps = null;
+let layersDisabled = null;
 const samples = [];
+
+const SHORTCUT_ACTIONS = [
+  { id: "edit.undo", defaults: ["Mod+Z"], labelKey: "shortcut.undo" },
+  { id: "edit.redo", defaults: ["Mod+Shift+Z", "Mod+Y"], labelKey: "shortcut.redo" },
+  { id: "file.save", defaults: ["Mod+S"], labelKey: "shortcut.save" },
+  { id: "file.saveProject", defaults: ["Mod+P"], labelKey: "shortcut.saveProject" },
+  { id: "edit.copy", defaults: ["Mod+C"], labelKey: "shortcut.copy" },
+  { id: "edit.paste", defaults: ["Mod+V"], labelKey: "shortcut.paste" },
+  { id: "tool.brush", defaults: ["B"], labelKey: "shortcut.brush" },
+  { id: "tool.eraser", defaults: ["E"], labelKey: "shortcut.eraser" },
+  { id: "tool.select", defaults: ["S"], labelKey: "shortcut.select" },
+  { id: "tool.fill", defaults: ["G"], labelKey: "shortcut.fill" },
+  { id: "selection.clear", defaults: ["Delete", "Backspace"], labelKey: "shortcut.clearSelection" },
+  { id: "prefs.open", defaults: ["Mod+Comma"], labelKey: "shortcut.preferences" },
+];
+
+const SHORTCUT_HANDLERS = {
+  "edit.undo": () => undo(),
+  "edit.redo": () => redo(),
+  "file.save": () => save(),
+  "file.saveProject": () => saveProject(),
+  "edit.copy": () => copyToClipboard(),
+  "edit.paste": () => pasteFromClipboard(),
+  "tool.brush": () => setTool("brush"),
+  "tool.eraser": () => setTool("eraser"),
+  "tool.select": () => setTool("select"),
+  "tool.fill": () => setTool("fill"),
+  "selection.clear": () => clearSelection(),
+  "prefs.open": () => openPreferences(),
+};
+
+function effectiveCombos(action, overrides) {
+  const map = overrides || state.preferences.shortcuts;
+  const override = map[action.id];
+  if (typeof override === "string" && Shortcuts.parseCombo(override)) return [override];
+  return action.defaults;
+}
+
+function comboDisplayFor(action, overrides) {
+  return Shortcuts.formatCombo(effectiveCombos(action, overrides)[0], IS_MAC);
+}
+
+function shortcutDisplay(actionId) {
+  const action = SHORTCUT_ACTIONS.find((item) => item.id === actionId);
+  return action ? comboDisplayFor(action) : "";
+}
+
+function findShortcutForEvent(event) {
+  for (const action of SHORTCUT_ACTIONS) {
+    for (const combo of effectiveCombos(action)) {
+      if (Shortcuts.matchCombo(combo, event, IS_MAC)) return action;
+    }
+  }
+  return null;
+}
+
+function findShortcutConflict(actionId, combo, overrides) {
+  const target = Shortcuts.canonicalCombo(combo, IS_MAC);
+  if (!target) return null;
+  for (const action of SHORTCUT_ACTIONS) {
+    if (action.id === actionId) continue;
+    for (const candidate of effectiveCombos(action, overrides)) {
+      if (Shortcuts.canonicalCombo(candidate, IS_MAC) === target) return action;
+    }
+  }
+  return null;
+}
 
 function enqueueEngine(task) {
   const next = engineQueue.then(task, task);
@@ -55,16 +160,21 @@ function call(command, args) {
   return invoke ? invoke(command, args) : Promise.reject(new Error("no runtime"));
 }
 
-function applyGraphics(result) {
-  const info = result && result.graphics;
-  if (!info) return;
+function renderGraphicsReadout(info) {
   const select = el("graphics-mode");
   if (info.mode === "auto" || info.mode === "software") select.value = info.mode;
-  let label = info.backend === "gpu" ? "GPU" : "Software";
+  let label = info.backend === "gpu" ? I18n.t("graphics.gpu") : I18n.t("graphics.software");
   if (info.backend === "software" && info.reason) label += " — " + info.reason;
   const readout = el("graphics-readout");
   readout.textContent = label;
   readout.title = info.reason || label;
+}
+
+function applyGraphics(result) {
+  const info = result && result.graphics;
+  if (!info) return;
+  lastGraphicsInfo = info;
+  renderGraphicsReadout(info);
 }
 
 // Rust returns full RGBA frames; paint wholesale so the visible canvas mirrors engine state.
@@ -88,7 +198,7 @@ function snapshot() {
 function restore(pixels) {
   ctx.putImageData(pixels, 0, 0);
   syncHistoryButtons();
-  announce("Restored");
+  announce(I18n.t("msg.restored"));
 }
 
 // Engine checkpoints use null: the pixels live in Rust, not in a JS snapshot.
@@ -127,22 +237,25 @@ const layerBlend = el("layer-blend");
 const layerHistory = [];
 let layers = [];
 
-function disableLayers(message) {
+function disableLayers(messageKey, vars) {
+  layersDisabled = { key: messageKey, vars: vars || null };
   layers = [];
   layersList.replaceChildren();
   el("layers-empty").hidden = true;
-  el("layers-count").textContent = "Layer count: unavailable";
+  const count = el("layers-count");
+  count.textContent = "—";
+  count.setAttribute("aria-label", I18n.t("layers.unavailable"));
   el("layer-add").disabled = true;
   el("layer-remove").disabled = true;
   layerOpacity.disabled = true;
   layerBlend.disabled = true;
   layersNote.hidden = false;
-  layersNote.textContent = message;
+  layersNote.textContent = I18n.t(messageKey, vars);
 }
 
 function layerCommand(command, args) {
   if (enginePending > 0 || state.drawing) {
-    announce("Finish the current stroke before changing layers");
+    announce(I18n.t("msg.finishStrokeBeforeLayers"));
     return Promise.reject(new Error("stroke in progress"));
   }
   // Layer edits are Rust history entries; remember availability from the fresh frame.
@@ -153,7 +266,11 @@ function layerCommand(command, args) {
     layerHistory.push(true);
     autosavePending = true;
     syncHistoryButtons();
-    announce(command.replace(/_/g, " ") + " done");
+    const commandKey = "command." + command;
+    const commandLabel = Object.prototype.hasOwnProperty.call(I18n.CATALOG.en, commandKey)
+      ? I18n.t(commandKey)
+      : command.replace(/_/g, " ");
+    announce(I18n.t("msg.commandDone", { command: commandLabel }));
     return result;
   });
   return task;
@@ -177,10 +294,13 @@ const upSvg = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12 5-5 5 
 const downSvg = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg>';
 
 function renderLayers(items) {
+  layersDisabled = null;
   layers = Array.isArray(items) ? items.slice().reverse() : []; // document is bottom→top; panel is top→bottom
   layersList.replaceChildren();
   el("layers-empty").hidden = layers.length > 0;
-  el("layers-count").textContent = "Layer count: " + layers.length;
+  const count = el("layers-count");
+  count.textContent = String(layers.length);
+  count.setAttribute("aria-label", I18n.t("layers.count", { n: layers.length }));
   layersNote.hidden = true;
   layersNote.textContent = "";
   el("layer-add").disabled = false;
@@ -203,7 +323,7 @@ function renderLayers(items) {
     if (layer.active) {
       const tag = document.createElement("span");
       tag.className = "layer-active-tag";
-      tag.textContent = "Active";
+      tag.textContent = I18n.t("layers.activeTag");
       name.append(tag);
     }
     const text = document.createElement("span");
@@ -215,18 +335,23 @@ function renderLayers(items) {
     // Position is bottom→top; the panel shows top→bottom.
     const index = indexOfLayer(layer);
     move.append(
-      layerButton("move_up", layer.id, index === layers.length - 1, "Move layer up", upSvg),
-      layerButton("move_down", layer.id, index === 0, "Move layer down", downSvg)
+      layerButton("move_up", layer.id, index === layers.length - 1, I18n.t("layers.moveUp"), upSvg),
+      layerButton("move_down", layer.id, index === 0, I18n.t("layers.moveDown"), downSvg)
     );
 
     const meta = document.createElement("div");
     meta.className = "layer-meta";
-    meta.textContent = Math.round(Number(layer.opacity) * 100) + "% · " + String(layer.blend).toLowerCase();
+    const blendName = String(layer.blend).toLowerCase();
+    const blendKey = "blend." + blendName;
+    const blendLabel = Object.prototype.hasOwnProperty.call(I18n.CATALOG.en, blendKey)
+      ? I18n.t(blendKey)
+      : blendName;
+    meta.textContent = Math.round(Number(layer.opacity) * 100) + "% · " + blendLabel;
 
     row.append(name, move, meta);
     name.setAttribute("role", "button");
     name.setAttribute("tabindex", "0");
-    name.setAttribute("aria-label", (layer.active ? "Active layer " : "Activate layer ") + layer.name);
+    name.setAttribute("aria-label", I18n.t(layer.active ? "layers.activeLayer" : "layers.activateLayer", { name: layer.name }));
     const activate = () => {
       if (!layer.active) layerCommand("set_active_layer", { id: layer.id }).catch(() => {});
     };
@@ -235,7 +360,7 @@ function renderLayers(items) {
       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); }
     });
     row.prepend(layerButton("visibility", layer.id, false,
-      layer.visible ? "Hide layer " + layer.name : "Show layer " + layer.name, eyeSvg));
+      I18n.t(layer.visible ? "layers.hide" : "layers.show", { name: layer.name }), eyeSvg));
     row.querySelector(".layer-visibility").setAttribute("aria-pressed", String(layer.visible));
     layersList.append(row);
   }
@@ -265,37 +390,42 @@ function setSelection(rect) {
 
 function refreshLayers() {
   if (!invoke) {
-    disableLayers("Layers require the app");
+    disableLayers("msg.layersRequireApp");
     return Promise.resolve();
   }
   return call("list_layers", {}).then(renderLayers).catch((error) => {
-    disableLayers("Layers unavailable: " + (error.message || error));
-    announce("Layer list failed: " + (error.message || error));
+    disableLayers("msg.layersUnavailable", { error: error.message || error });
+    announce(I18n.t("msg.layerListFailed", { error: error.message || error }));
   });
 }
 
 function renderInputCapabilities(caps) {
+  lastInputCaps = caps || null;
   const readout = el("input-readout");
   if (!caps || caps.backend !== "helper") {
-    const label = "pointer";
+    const label = I18n.t("input.pointer");
     readout.textContent = label;
     readout.title = Array.isArray(caps && caps.notes) && caps.notes.length
       ? caps.notes.join(" · ")
-      : "Generic pointer input";
-    readout.setAttribute("aria-label", "Input: " + label);
+      : I18n.t("input.generic");
+    readout.setAttribute("aria-label", I18n.t("input.aria", { value: label }));
     return;
   }
   const features = [];
-  if (caps.pressure) features.push("pressure");
-  if (caps.tilt) features.push("tilt");
-  if (caps.coalesced) features.push("coalesced");
-  const label = features.length ? "tablet (" + features.join(", ") + ")" : "tablet (partial)";
+  if (caps.pressure) features.push(I18n.t("input.pressure"));
+  if (caps.tilt) features.push(I18n.t("input.tilt"));
+  if (caps.coalesced) features.push(I18n.t("input.coalesced"));
+  const label = features.length
+    ? I18n.t("input.tablet", { features: features.join(", ") })
+    : I18n.t("input.tabletPartial");
   const details = [];
-  if (caps.droppedPackets > 0) details.push(caps.droppedPackets + " dropped packets");
+  if (caps.droppedPackets > 0) details.push(I18n.t("input.dropped", { n: caps.droppedPackets }));
   if (Array.isArray(caps.notes)) details.push(...caps.notes);
   readout.textContent = label;
-  readout.title = details.length ? details.join(" · ") : "Optional pen helper connected";
-  readout.setAttribute("aria-label", "Input: " + label + (details.length ? ". " + details.join(". ") : ""));
+  readout.title = details.length ? details.join(" · ") : I18n.t("input.helper");
+  readout.setAttribute("aria-label", details.length
+    ? I18n.t("input.ariaDetails", { value: label, details: details.join(". ") })
+    : I18n.t("input.aria", { value: label }));
 }
 
 function refreshInputCapabilities() {
@@ -317,6 +447,14 @@ function setupSurface() {
   syncHistoryButtons();
 }
 
+function toolLabel(tool) {
+  return I18n.t("tool." + tool);
+}
+
+function updateToolReadout() {
+  el("tool-readout").textContent = toolLabel(state.tool);
+}
+
 function setTool(tool, quiet = false) {
   state.tool = tool;
   for (const name of ["brush", "eraser", "select", "fill"]) {
@@ -329,9 +467,9 @@ function setTool(tool, quiet = false) {
     setSelection(null);
   }
   canvas.style.cursor = tool === "select" ? "cell" : tool === "fill" ? "cell" : "crosshair";
-  el("tool-readout").textContent = tool[0].toUpperCase() + tool.slice(1);
+  updateToolReadout();
   if (!quiet) {
-    announce(tool[0].toUpperCase() + tool.slice(1) + " selected");
+    announce(I18n.t("msg.toolSelected", { tool: toolLabel(tool) }));
     persistSettings();
   }
 }
@@ -345,9 +483,43 @@ function setColor(color, quiet = false) {
     swatch.setAttribute("aria-pressed", String(swatch.style.getPropertyValue("--swatch").trim() === color));
   });
   if (!quiet) {
-    announce("Color " + color.toUpperCase());
+    announce(I18n.t("msg.color", { value: color.toUpperCase() }));
     persistSettings();
   }
+}
+
+function setBrushSize(size, quiet = false) {
+  const next = Number.isFinite(size) ? Math.min(64, Math.max(1, Math.round(size))) : 8;
+  state.size = next;
+  if (state.preferences) state.preferences.brush.size = next;
+  const text = I18n.t("unit.px", { value: next });
+  el("size-input").value = String(next);
+  el("size-value").textContent = text;
+  el("size-readout").textContent = text;
+  if (!quiet) {
+    announce(I18n.t("msg.brushSize", { value: text }));
+    persistSettings();
+  }
+}
+
+function setBrushOpacity(percent, quiet = false) {
+  const next = Number.isFinite(percent) ? Math.min(100, Math.max(5, Math.round(percent / 5) * 5)) : 100;
+  state.opacity = next;
+  if (state.preferences) state.preferences.brush.opacity = next / 100;
+  const text = I18n.t("unit.percent", { value: next });
+  el("opacity-input").value = String(next);
+  el("opacity-value").textContent = text;
+  el("opacity-readout").textContent = text;
+  if (!quiet) {
+    announce(I18n.t("msg.opacity", { value: text }));
+    persistSettings();
+  }
+}
+
+function setBrushSoftness(softness) {
+  const next = Number.isFinite(softness) ? Math.min(1, Math.max(0, softness)) : 0;
+  state.softness = next;
+  if (state.preferences) state.preferences.brush.softness = next;
 }
 
 function strokeStyle() {
@@ -385,7 +557,7 @@ function begin(event) {
     state.dirty = true;
     hint.classList.add("is-hidden");
   }
-  announce(state.tool === "eraser" ? "Erasing" : "Drawing");
+  announce(I18n.t(state.tool === "eraser" ? "msg.erasing" : "msg.drawing"));
 }
 
 function move(event) {
@@ -416,8 +588,8 @@ function strokePayload() {
     })),
     brush: {
       radius: state.size / 2,
-      hardness: 1,
-      color: state.tool === "eraser" ? [246, 242, 233, 255] : hexRgba(state.color),
+      hardness: 1 - state.softness,
+      color: state.tool === "eraser" ? hexRgba(paper) : hexRgba(state.color),
       opacity: state.opacity / 100,
       blend: state.tool === "eraser" ? "erase" : "normal",
     },
@@ -428,10 +600,11 @@ function engineStroke(payload) {
   return call("apply_stroke", payload).then((result) => {
     paintFrame(result);
     autosavePending = true;
-    announce(payload.brush.blend === "erase" ? "Erased with engine" : "Drawn with engine");
+    announce(I18n.t(payload.brush.blend === "erase" ? "msg.erasedEngine" : "msg.drawnEngine"));
   });
 }
 
+// shortcut: the JS fallback draws hard edges only; softness applies to the Rust engine.
 function jsStroke(path, wasTap, last, style, lineWidth, alpha) {
   ctx.globalAlpha = alpha;
   ctx.strokeStyle = style;
@@ -486,7 +659,7 @@ function end(event) {
         }
         snapshot();
         jsStroke(stroke.path, wasTap, stroke.last, stroke.style, stroke.lineWidth, stroke.alpha);
-        announce("Engine stroke failed, switched to local drawing: " + (error.message || error));
+        announce(I18n.t("msg.engineStrokeFailed", { error: error.message || error }));
       } finally {
         enginePending -= 1;
         syncHistoryButtons();
@@ -500,7 +673,7 @@ function end(event) {
 
 function bucketFill(point) {
   if (!engineReady || enginePending > 0 || state.drawing) {
-    announce("Finish the current stroke before filling");
+    announce(I18n.t("msg.finishStrokeBeforeFill"));
     return;
   }
   const payload = {
@@ -519,9 +692,10 @@ function bucketFill(point) {
       pushCheckpoint();
       hint.classList.add("is-hidden");
       state.dirty = true;
-      announce("Filled " + payload.scope + " scope");
+      const scope = I18n.t(payload.scope === "merged" ? "fill.merged" : "fill.active");
+      announce(I18n.t("msg.filled", { scope }));
     } catch (error) {
-      announce("Fill failed: " + (error.message || error));
+      announce(I18n.t("msg.fillFailed", { error: error.message || error }));
     } finally {
       enginePending -= 1;
       syncHistoryButtons();
@@ -571,19 +745,24 @@ canvas.addEventListener("pointerup", (event) => {
   const rect = selectionRect(state.selectStart, pointFrom(event));
   state.selectId = null;
   state.selectStart = null;
-  if (rect.width <= 0 || rect.height <= 0) { setSelection(null); announce("Selection cancelled"); return; }
+  if (rect.width <= 0 || rect.height <= 0) { setSelection(null); announce(I18n.t("msg.selectionCancelled")); return; }
   if (!invoke) {
     setSelection(rect);
-    announce("Selection unavailable in local mode: open the app to erase it");
+    announce(I18n.t("msg.selectionLocalUnavailable"));
     return;
   }
   call("select_rect", { x: rect.x, y: rect.y, width: rect.width, height: rect.height })
     .then((selected) => {
       autosavePending = true;
-      if (selected) { setSelection(rect); announce("Selection ready — press Delete to clear"); }
-      else { setSelection(null); announce("Selection is outside the canvas"); }
+      if (selected) {
+        setSelection(rect);
+        announce(I18n.t("msg.selectionReady", { shortcut: shortcutDisplay("selection.clear") }));
+      } else {
+        setSelection(null);
+        announce(I18n.t("msg.selectionOutside"));
+      }
     })
-    .catch((error) => { setSelection(null); announce("Selection failed: " + (error.message || error)); });
+    .catch((error) => { setSelection(null); announce(I18n.t("msg.selectionFailed", { error: error.message || error })); });
 });
 canvas.addEventListener("pointercancel", (event) => {
   if (state.selecting) {
@@ -607,30 +786,18 @@ document.querySelectorAll(".swatch").forEach((swatch) => {
 });
 el("color-input").addEventListener("input", (event) => setColor(event.target.value));
 
-el("size-input").addEventListener("input", (event) => {
-  state.size = Number(event.target.value);
-  const text = state.size + " px";
-  el("size-value").textContent = text;
-  el("size-readout").textContent = text;
-  announce("Brush size " + text);
-  persistSettings();
-});
-el("opacity-input").addEventListener("input", (event) => {
-  state.opacity = Number(event.target.value);
-  const text = state.opacity + "%";
-  el("opacity-value").textContent = text;
-  el("opacity-readout").textContent = text;
-  announce("Opacity " + text);
-  persistSettings();
-});
+el("size-input").addEventListener("input", (event) => setBrushSize(Number(event.target.value)));
+el("opacity-input").addEventListener("input", (event) => setBrushOpacity(Number(event.target.value)));
 el("tolerance-input").addEventListener("input", (event) => {
   state.tolerance = Number(event.target.value);
   el("tolerance-value").textContent = String(state.tolerance);
-  announce("Fill tolerance " + state.tolerance);
+  announce(I18n.t("msg.fillTolerance", { value: state.tolerance }));
 });
 el("fill-scope").addEventListener("change", (event) => {
   state.fillScope = event.target.value;
-  announce("Fill scope " + (state.fillScope === "merged" ? "merged view" : "active layer"));
+  announce(I18n.t("msg.fillScope", {
+    scope: I18n.t(state.fillScope === "merged" ? "fill.merged" : "fill.active"),
+  }));
 });
 
 function historyResult(result, verb) {
@@ -643,14 +810,14 @@ function historyResult(result, verb) {
     autosavePending = true;
   }
   syncHistoryButtons();
-  announce(verb === "undo" ? "Undone" : "Redone");
+  announce(I18n.t(verb === "undo" ? "msg.undoDone" : "msg.redoDone"));
 }
 
 function undo() {
   if (state.drawing || enginePending > 0 || (!undoStack.length && !engineReady)) return;
   if (engineReady) {
     call("undo", {}).then((r) => historyResult(r, "undo")).catch((error) => {
-      announce("Engine undo failed: " + (error.message || error));
+      announce(I18n.t("msg.engineUndoFailed", { error: error.message || error }));
     });
     return;
   }
@@ -662,7 +829,7 @@ function redo() {
   if (state.drawing || enginePending > 0 || (!redoStack.length && !engineReady)) return;
   if (engineReady) {
     call("redo", {}).then((r) => historyResult(r, "redo")).catch((error) => {
-      announce("Engine redo failed: " + (error.message || error));
+      announce(I18n.t("msg.engineRedoFailed", { error: error.message || error }));
     });
     return;
   }
@@ -680,9 +847,9 @@ function clear() {
       hint.classList.remove("is-hidden");
       state.dirty = false;
       setSelection(null);
-      announce("Layer cleared");
+      announce(I18n.t("msg.layerCleared"));
     }).catch((error) => {
-      announce("Engine clear failed: " + (error.message || error));
+      announce(I18n.t("msg.engineClearFailed", { error: error.message || error }));
     });
     return;
   }
@@ -693,46 +860,74 @@ function clear() {
   hint.classList.remove("is-hidden");
   state.dirty = false;
   setSelection(null);
-  announce("Canvas cleared");
+  announce(I18n.t("msg.canvasCleared"));
 }
 
 function clearSelection() {
   if (!state.selection || enginePending > 0) return;
-  if (!invoke) { announce("Selection unavailable in local mode"); return; }
+  if (!invoke) { announce(I18n.t("msg.selectionLocalUnavailableShort")); return; }
   call("clear_selection", {}).then((result) => {
     paintFrame(result);
     autosavePending = true;
     pushCheckpoint();
     setSelection(null);
-    announce("Selection cleared");
-  }).catch((error) => announce("Clear selection failed: " + (error.message || error)));
+    announce(I18n.t("msg.selectionCleared"));
+  }).catch((error) => announce(I18n.t("msg.clearSelectionFailed", { error: error.message || error })));
+}
+
+function normalizePreferences(raw) {
+  const prefs = defaultPreferences();
+  if (!raw || typeof raw !== "object") return prefs;
+  const background = raw.canvas && raw.canvas.background;
+  if (typeof background === "string" && /^#[0-9a-f]{6}$/i.test(background)) {
+    prefs.canvas.background = background.toLowerCase();
+  }
+  if (raw.graphics === "auto" || raw.graphics === "software") prefs.graphics = raw.graphics;
+  if (raw.brush && typeof raw.brush === "object") {
+    if (Number.isFinite(raw.brush.size)) prefs.brush.size = Math.min(64, Math.max(1, Math.round(raw.brush.size)));
+    if (Number.isFinite(raw.brush.opacity)) prefs.brush.opacity = Math.min(1, Math.max(0.05, raw.brush.opacity));
+    if (Number.isFinite(raw.brush.softness)) prefs.brush.softness = Math.min(1, Math.max(0, raw.brush.softness));
+  }
+  if (raw.shortcuts && typeof raw.shortcuts === "object" && !Array.isArray(raw.shortcuts)) {
+    for (const [action, combo] of Object.entries(raw.shortcuts)) {
+      if (typeof action !== "string" || !action.trim() || action.length > 64) continue;
+      if (typeof combo !== "string") continue;
+      const trimmed = combo.trim();
+      if (trimmed.length <= 32 && Shortcuts.parseCombo(trimmed)) prefs.shortcuts[action] = trimmed;
+    }
+  }
+  if (I18n.SUPPORTED.includes(raw.language)) prefs.language = raw.language;
+  prefs.languageChosen = Boolean(raw.languageChosen);
+  if (Number.isFinite(raw.uiScale)) prefs.uiScale = Math.min(2, Math.max(0.75, raw.uiScale));
+  return prefs;
 }
 
 function copyToClipboard() {
-  if (!invoke) { announce("Clipboard requires the app"); return; }
+  if (!invoke) { announce(I18n.t("msg.clipboardRequiresApp")); return; }
   if (state.drawing || enginePending > 0) return;
   enqueueEngine(() => call("copy_to_clipboard", {}))
     .then((bytes) => {
       if (!Array.isArray(bytes) || !bytes.length) throw new Error("invalid PNG bytes");
-      announce("Copied image to clipboard");
+      announce(I18n.t("msg.copied"));
     })
-    .catch((error) => announce("Copy failed: " + (error.message || error)));
+    .catch((error) => announce(I18n.t("msg.copyFailed", { error: error.message || error })));
 }
 
 function pasteFromClipboard() {
-  if (!invoke) { announce("Clipboard requires the app"); return; }
+  if (!invoke) { announce(I18n.t("msg.clipboardRequiresApp")); return; }
   if (state.drawing || enginePending > 0) return;
   enqueueEngine(() => call("paste_from_clipboard", {}))
     .then((result) => {
       paintFrame(result);
       pushCheckpoint();
       refreshLayers().catch(() => {});
-      announce("Pasted image as a new layer");
+      announce(I18n.t("msg.pasted"));
     })
-    .catch((error) => announce("Paste failed: " + (error.message || error)));
+    .catch((error) => announce(I18n.t("msg.pasteFailed", { error: error.message || error })));
 }
 
 function currentSettings() {
+  const prefs = state.preferences;
   return {
     title: el("doc-title").value,
     tool: state.tool,
@@ -742,43 +937,162 @@ function currentSettings() {
     opacity: state.opacity / 100,
     windowWidth: window.innerWidth,
     windowHeight: window.innerHeight,
+    preferences: {
+      canvas: { background: prefs.canvas.background },
+      graphics: state.graphics,
+      brush: {
+        size: prefs.brush.size,
+        opacity: prefs.brush.opacity,
+        softness: prefs.brush.softness,
+      },
+      shortcuts: { ...prefs.shortcuts },
+      language: prefs.language,
+      languageChosen: prefs.languageChosen,
+      uiScale: prefs.uiScale,
+    },
   };
 }
 
 function persistSettings() {
-  if (invoke && !loadingSettings) call("set_settings", { settings: currentSettings() }).catch(() => {});
+  if (!invoke || loadingSettings) return Promise.resolve();
+  return call("set_settings", { settings: currentSettings() }).catch(() => {});
+}
+
+function persistSettingsChecked() {
+  if (!invoke || loadingSettings) return Promise.resolve();
+  return call("set_settings", { settings: currentSettings() });
+}
+
+function syncUntitledTitle() {
+  const input = el("doc-title");
+  const current = input.value.trim();
+  const untitled = new Set(I18n.SUPPORTED.map((lang) => I18n.translate(lang, "doc.untitled")));
+  if (!current || untitled.has(current)) input.value = I18n.t("doc.untitled");
+}
+
+function applyCanvasBackground(color, repaint = true) {
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return;
+  paper = color.toLowerCase();
+  document.documentElement.style.setProperty("--paper", paper);
+  if (repaint && !engineReady && !state.dirty) {
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = paper;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+}
+
+function applyUiScale(scale) {
+  const next = Number.isFinite(scale) ? Math.min(2, Math.max(0.75, scale)) : 1;
+  document.documentElement.style.setProperty("--ui-scale", String(next));
+}
+
+function applyTranslations() {
+  document.title = I18n.t("app.title");
+  document.documentElement.lang = I18n.currentLanguage();
+  document.querySelectorAll("[data-i18n]").forEach((node) => {
+    node.textContent = I18n.t(node.getAttribute("data-i18n"));
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach((node) => {
+    const action = node.getAttribute("data-shortcut");
+    node.title = I18n.t(node.getAttribute("data-i18n-title"), action ? { shortcut: shortcutDisplay(action) } : undefined);
+  });
+  document.querySelectorAll("[data-i18n-aria-label]").forEach((node) => {
+    const action = node.getAttribute("data-shortcut");
+    node.setAttribute("aria-label", I18n.t(node.getAttribute("data-i18n-aria-label"), action ? { shortcut: shortcutDisplay(action) } : undefined));
+  });
+}
+
+function updateShortcutUi() {
+  applyTranslations();
+  el("status-hint").textContent = I18n.t("status.hint", {
+    undo: shortcutDisplay("edit.undo"),
+    select: shortcutDisplay("tool.select"),
+    fill: shortcutDisplay("tool.fill"),
+    clear: shortcutDisplay("selection.clear"),
+    save: shortcutDisplay("file.save"),
+  });
+  el("empty-hint-sub").textContent = I18n.t("hint.sub", {
+    brush: shortcutDisplay("tool.brush"),
+    eraser: shortcutDisplay("tool.eraser"),
+    select: shortcutDisplay("tool.select"),
+    fill: shortcutDisplay("tool.fill"),
+  });
+}
+
+function refreshLocalizedUi() {
+  updateShortcutUi();
+  syncUntitledTitle();
+  updateToolReadout();
+  setBrushSize(state.size, true);
+  setBrushOpacity(state.opacity, true);
+  if (lastGraphicsInfo) renderGraphicsReadout(lastGraphicsInfo);
+  renderInputCapabilities(lastInputCaps);
+  if (layers.length) renderLayers(layers.slice().reverse());
+  if (layersDisabled) disableLayers(layersDisabled.key, layersDisabled.vars);
+  if (!invoke) el("graphics-readout").textContent = I18n.t("graphics.local");
+  if (prefsDialog.open) renderShortcutRows();
 }
 
 function applySettings(settings) {
-  if (!settings || typeof settings !== "object") return;
-  if (typeof settings.title === "string" && settings.title) el("doc-title").value = settings.title;
-  if (settings.tool === "brush" || settings.tool === "eraser" || settings.tool === "select") setTool(settings.tool, true);
-  if (settings.graphics === "auto" || settings.graphics === "software") {
-    state.graphics = settings.graphics;
-    el("graphics-mode").value = settings.graphics;
+  if (!settings || typeof settings !== "object") {
+    refreshLocalizedUi();
+    return;
+  }
+  state.preferences = normalizePreferences(settings.preferences);
+  if (settings.graphics === "software") state.preferences.graphics = "software";
+  state.graphics = state.preferences.graphics;
+  I18n.setLanguage(state.preferences.language);
+  if (typeof settings.title === "string" && settings.title) {
+    el("doc-title").value = settings.title;
+  }
+  if (settings.tool === "brush" || settings.tool === "eraser" || settings.tool === "select" || settings.tool === "fill") {
+    setTool(settings.tool, true);
   }
   if (typeof settings.color === "string" && /^#[0-9a-f]{6}$/i.test(settings.color)) setColor(settings.color, true);
-  if (Number.isFinite(settings.size)) {
-    const size = Math.min(64, Math.max(1, Math.round(settings.size)));
-    state.size = size;
-    el("size-input").value = String(size);
-    el("size-value").textContent = size + " px";
-    el("size-readout").textContent = size + " px";
+  setBrushSize(Number.isFinite(settings.size) ? settings.size : state.preferences.brush.size, true);
+  setBrushOpacity(Number.isFinite(settings.opacity) ? settings.opacity * 100 : state.preferences.brush.opacity * 100, true);
+  setBrushSoftness(state.preferences.brush.softness);
+  applyCanvasBackground(state.preferences.canvas.background);
+  applyUiScale(state.preferences.uiScale);
+  refreshLocalizedUi();
+}
+
+function graphicsLabel(mode) {
+  return I18n.t(mode === "software" ? "graphics.software" : "graphics.auto");
+}
+
+function setGraphicsMode(mode, options) {
+  const opts = options || {};
+  const next = mode === "software" ? "software" : "auto";
+  const previous = state.graphics;
+  state.graphics = next;
+  state.preferences.graphics = next;
+  el("graphics-mode").value = next;
+  if (opts.persist !== false) persistSettings();
+  if (!invoke || !engineReady) {
+    if (opts.announce !== false) announce(I18n.t("msg.graphicsSet", { mode: graphicsLabel(next) }));
+    return Promise.resolve();
   }
-  if (Number.isFinite(settings.opacity)) {
-    // Range step is 5; snap to a value the slider can actually display.
-    state.opacity = Math.min(100, Math.max(5, Math.round(settings.opacity * 20) * 5));
-    el("opacity-input").value = String(state.opacity);
-    el("opacity-value").textContent = state.opacity + "%";
-    el("opacity-readout").textContent = state.opacity + "%";
-  }
+  return call("set_graphics_mode", { mode: next }).then((frame) => {
+    paintFrame(frame);
+    if (opts.announce !== false) announce(I18n.t("msg.graphicsSet", { mode: graphicsLabel(next) }));
+  }).catch((error) => {
+    state.graphics = previous;
+    state.preferences.graphics = previous;
+    el("graphics-mode").value = previous;
+    if (opts.persist !== false) persistSettings();
+    announce(I18n.t("msg.graphicsFailed", { error: error.message || error }));
+    throw error;
+  });
 }
 
 function openProject() {
-  if (!invoke) { announce("Project files require the app"); return; }
+  if (!invoke) { announce(I18n.t("msg.projectRequiresApp")); return; }
   if (enginePending > 0) return;
   call("pick_open_path", {}).then((path) => {
-    if (!path) { announce("Open cancelled"); return null; }
+    if (!path) { announce(I18n.t("msg.openCancelled")); return null; }
     return call("read_file_bytes", { path }).then((bytes) => {
       if (!Array.isArray(bytes)) throw new Error("invalid project bytes");
       return call("import_project", { bytes });
@@ -798,20 +1112,20 @@ function openProject() {
     syncHistoryButtons();
     setSelection(null);
     refreshLayers();
-    announce("Opened " + (result.title || "project"));
-  }).catch((error) => announce("Open failed: " + (error.message || error)));
+    announce(I18n.t("msg.opened", { title: result.title || I18n.t("msg.projectWord") }));
+  }).catch((error) => announce(I18n.t("msg.openFailed", { error: error.message || error })));
 }
 
 function saveProject() {
-  if (!invoke) { announce("Project files require the app"); return; }
+  if (!invoke) { announce(I18n.t("msg.projectRequiresApp")); return; }
   if (enginePending > 0) return;
   call("export_project", {}).then((bytes) => {
     if (!Array.isArray(bytes)) throw new Error("invalid project bytes");
     return call("pick_save_path", {}).then((path) => {
-      if (!path) { announce("Save cancelled"); return; }
-      return call("write_file_bytes", { path, bytes }).then(() => announce("Saved project as " + path));
+      if (!path) { announce(I18n.t("msg.saveCancelled")); return; }
+      return call("write_file_bytes", { path, bytes }).then(() => announce(I18n.t("msg.savedProject", { path })));
     });
-  }).catch((error) => announce("Save project failed: " + (error.message || error)));
+  }).catch((error) => announce(I18n.t("msg.saveProjectFailed", { error: error.message || error })));
 }
 
 function save() {
@@ -823,7 +1137,7 @@ function save() {
     link.href = href;
     link.click();
     if (revoke) setTimeout(() => URL.revokeObjectURL(href), 1000);
-    announce("Saved " + link.download);
+    announce(I18n.t("msg.saved", { name: link.download }));
   };
   if (engineReady) {
     call("export_png", {}).then((bytes) => {
@@ -831,12 +1145,216 @@ function save() {
       const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: "image/png" }));
       download(url, true);
     }).catch((error) => {
-      announce("Engine export failed, used local PNG: " + (error.message || error));
+      announce(I18n.t("msg.engineExportFailed", { error: error.message || error }));
       download(canvas.toDataURL("image/png"), false);
     });
     return;
   }
   download(canvas.toDataURL("image/png"), false);
+}
+
+// Preferences dialog
+const prefsDialog = el("preferences-dialog");
+const langDialog = el("language-dialog");
+let draftPreferences = null;
+let captureAction = null;
+
+function setSelectValue(select, value) {
+  if (!Array.from(select.options).some((option) => option.value === value)) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = Math.round(Number(value) * 100) + "%";
+    select.append(option);
+  }
+  select.value = value;
+}
+
+function showPrefsError(message) {
+  const error = el("prefs-error");
+  error.textContent = message;
+  error.hidden = !message;
+}
+
+function hidePrefsError() {
+  showPrefsError("");
+}
+
+function currentOverrides() {
+  return draftPreferences ? draftPreferences.shortcuts : state.preferences.shortcuts;
+}
+
+function renderShortcutRows() {
+  const list = el("prefs-shortcuts-list");
+  const overrides = currentOverrides();
+  list.replaceChildren();
+  for (const action of SHORTCUT_ACTIONS) {
+    const row = document.createElement("li");
+    row.className = "shortcut-row";
+    const name = document.createElement("span");
+    name.className = "shortcut-name";
+    name.textContent = I18n.t(action.labelKey);
+    const combo = document.createElement("button");
+    combo.type = "button";
+    combo.className = "shortcut-combo" + (captureAction === action.id ? " is-listening" : "");
+    combo.textContent = captureAction === action.id
+      ? I18n.t("prefs.shortcutListening")
+      : comboDisplayFor(action, overrides);
+    combo.setAttribute("aria-label", I18n.t("prefs.shortcutEdit", { action: I18n.t(action.labelKey) }));
+    combo.setAttribute("aria-pressed", String(captureAction === action.id));
+    combo.addEventListener("click", () => beginCapture(action.id));
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "action-button shortcut-reset";
+    reset.textContent = I18n.t("prefs.shortcutReset");
+    reset.setAttribute("aria-label", I18n.t("prefs.shortcutResetAria", { action: I18n.t(action.labelKey) }));
+    reset.disabled = !Object.prototype.hasOwnProperty.call(overrides, action.id);
+    reset.addEventListener("click", () => {
+      if (captureAction) endCapture();
+      delete overrides[action.id];
+      hidePrefsError();
+      renderShortcutRows();
+    });
+    row.append(name, combo, reset);
+    list.append(row);
+  }
+  const count = SHORTCUT_ACTIONS.filter((action) => Object.prototype.hasOwnProperty.call(overrides, action.id)).length;
+  el("prefs-shortcuts-summary").textContent = count === 0
+    ? I18n.t("prefs.shortcutsDefault")
+    : I18n.t("prefs.shortcutsCustom", { n: count });
+}
+
+function onCaptureKey(event) {
+  if (!captureAction) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.key === "Escape") {
+    endCapture();
+    return;
+  }
+  if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+  const combo = Shortcuts.comboFromEvent(event, IS_MAC);
+  if (!combo) {
+    showPrefsError(I18n.t("prefs.shortcutInvalid"));
+    return;
+  }
+  const overrides = currentOverrides();
+  const conflict = findShortcutConflict(captureAction, combo, overrides);
+  if (conflict) {
+    showPrefsError(I18n.t("prefs.shortcutConflict", { action: I18n.t(conflict.labelKey) }));
+    return;
+  }
+  overrides[captureAction] = combo;
+  hidePrefsError();
+  endCapture();
+}
+
+function beginCapture(actionId) {
+  if (captureAction) endCapture();
+  captureAction = actionId;
+  hidePrefsError();
+  renderShortcutRows();
+  document.addEventListener("keydown", onCaptureKey, true);
+}
+
+function endCapture() {
+  if (!captureAction) return;
+  captureAction = null;
+  document.removeEventListener("keydown", onCaptureKey, true);
+  renderShortcutRows();
+}
+
+function populatePreferencesDialog() {
+  const draft = draftPreferences;
+  el("prefs-background").value = draft.canvas.background;
+  el("prefs-background-value").textContent = draft.canvas.background.toUpperCase();
+  el("prefs-graphics").value = draft.graphics;
+  const size = Math.round(draft.brush.size);
+  el("prefs-brush-size").value = String(size);
+  el("prefs-brush-size-value").textContent = I18n.t("unit.px", { value: size });
+  const opacity = Math.min(100, Math.max(5, Math.round(draft.brush.opacity * 100 / 5) * 5));
+  el("prefs-brush-opacity").value = String(opacity);
+  el("prefs-brush-opacity-value").textContent = I18n.t("unit.percent", { value: opacity });
+  const softness = Math.min(100, Math.max(0, Math.round(draft.brush.softness * 100 / 5) * 5));
+  el("prefs-brush-softness").value = String(softness);
+  el("prefs-brush-softness-value").textContent = I18n.t("unit.percent", { value: softness });
+  el("prefs-language").value = I18n.normalizeLanguage(draft.language);
+  setSelectValue(el("prefs-scale"), String(draft.uiScale));
+}
+
+function openPreferences() {
+  if (prefsDialog.open) return;
+  draftPreferences = clonePreferences(state.preferences);
+  draftPreferences.graphics = state.graphics;
+  populatePreferencesDialog();
+  hidePrefsError();
+  el("prefs-local-note").hidden = Boolean(invoke);
+  renderShortcutRows();
+  prefsDialog.showModal();
+  el("prefs-background").focus();
+}
+
+function applyPreferencesToUi(prefs) {
+  I18n.setLanguage(prefs.language);
+  applyCanvasBackground(prefs.canvas.background);
+  applyUiScale(prefs.uiScale);
+  setBrushSoftness(prefs.brush.softness);
+  setBrushSize(prefs.brush.size, true);
+  setBrushOpacity(prefs.brush.opacity * 100, true);
+  refreshLocalizedUi();
+}
+
+function savePreferences() {
+  if (!draftPreferences) return;
+  hidePrefsError();
+  const next = normalizePreferences(draftPreferences);
+  next.languageChosen = true;
+  if (next.graphics !== state.graphics && (enginePending > 0 || state.drawing)) {
+    showPrefsError(I18n.t("msg.finishStrokeBeforeGraphics"));
+    return;
+  }
+  if (captureAction) endCapture();
+  const previousGraphics = state.graphics;
+  state.preferences = next;
+  applyPreferencesToUi(next);
+  const switchGraphics = () => {
+    if (next.graphics === previousGraphics) return Promise.resolve();
+    return setGraphicsMode(next.graphics, { persist: false, announce: false });
+  };
+  return switchGraphics()
+    .catch((error) => {
+      const message = error && error.message ? error.message : String(error);
+      showPrefsError(I18n.t("msg.graphicsFailed", { error: message }));
+      throw error;
+    })
+    .then(() => persistSettingsChecked())
+    .then(() => {
+      prefsDialog.close();
+      if (invoke) announce(I18n.t("prefs.saved"));
+    })
+    .catch((error) => {
+      if (el("prefs-error").hidden) {
+        const message = error && error.message ? error.message : String(error);
+        showPrefsError(I18n.t("prefs.saveFailed", { error: message }));
+      }
+    });
+}
+
+function showLanguageDialog() {
+  if (!langDialog || langDialog.open) return;
+  langDialog.showModal();
+  const first = langDialog.querySelector(".language-option");
+  if (first) first.focus();
+}
+
+function chooseLanguage(language) {
+  const lang = I18n.normalizeLanguage(language);
+  state.preferences.language = lang;
+  state.preferences.languageChosen = true;
+  I18n.setLanguage(lang);
+  refreshLocalizedUi();
+  if (langDialog.open) langDialog.close();
+  persistSettings();
+  announce(I18n.t("msg.languageChosen", { language: I18n.NAMES[lang] }));
 }
 
 el("brush-tool").addEventListener("click", () => setTool("brush"));
@@ -856,23 +1374,65 @@ el("doc-title").addEventListener("change", persistSettings);
 el("graphics-mode").addEventListener("change", (event) => {
   if (enginePending > 0 || state.drawing) {
     event.target.value = state.graphics;
-    announce("Finish the current stroke before changing graphics mode");
+    announce(I18n.t("msg.finishStrokeBeforeGraphics"));
     return;
   }
-  const mode = event.target.value === "software" ? "software" : "auto";
-  const previous = state.graphics;
-  state.graphics = mode;
-  persistSettings();
-  if (!invoke || !engineReady) return;
-  call("set_graphics_mode", { mode }).then((frame) => {
-    paintFrame(frame);
-    announce("Graphics: " + (mode === "software" ? "Software" : "Auto"));
-  }).catch((error) => {
-    state.graphics = previous;
-    event.target.value = previous;
-    persistSettings();
-    announce("Graphics switch failed: " + (error.message || error));
-  });
+  setGraphicsMode(event.target.value).catch(() => {});
+});
+
+el("prefs-open").addEventListener("click", openPreferences);
+el("prefs-close").addEventListener("click", () => prefsDialog.close());
+el("prefs-cancel").addEventListener("click", () => prefsDialog.close());
+el("prefs-save").addEventListener("click", () => { savePreferences(); });
+prefsDialog.addEventListener("close", () => {
+  if (captureAction) endCapture();
+  draftPreferences = null;
+  hidePrefsError();
+});
+prefsDialog.addEventListener("cancel", (event) => {
+  if (captureAction) {
+    event.preventDefault();
+    endCapture();
+  }
+});
+el("prefs-background").addEventListener("input", (event) => {
+  if (!draftPreferences) return;
+  draftPreferences.canvas.background = event.target.value.toLowerCase();
+  el("prefs-background-value").textContent = draftPreferences.canvas.background.toUpperCase();
+});
+el("prefs-graphics").addEventListener("change", (event) => {
+  if (draftPreferences) draftPreferences.graphics = event.target.value;
+});
+el("prefs-brush-size").addEventListener("input", (event) => {
+  if (!draftPreferences) return;
+  const size = Number(event.target.value);
+  draftPreferences.brush.size = size;
+  el("prefs-brush-size-value").textContent = I18n.t("unit.px", { value: size });
+});
+el("prefs-brush-opacity").addEventListener("input", (event) => {
+  if (!draftPreferences) return;
+  const value = Number(event.target.value);
+  draftPreferences.brush.opacity = value / 100;
+  el("prefs-brush-opacity-value").textContent = I18n.t("unit.percent", { value });
+});
+el("prefs-brush-softness").addEventListener("input", (event) => {
+  if (!draftPreferences) return;
+  const value = Number(event.target.value);
+  draftPreferences.brush.softness = value / 100;
+  el("prefs-brush-softness-value").textContent = I18n.t("unit.percent", { value });
+});
+el("prefs-language").addEventListener("change", (event) => {
+  if (draftPreferences) draftPreferences.language = event.target.value;
+});
+el("prefs-scale").addEventListener("change", (event) => {
+  if (draftPreferences) draftPreferences.uiScale = Number(event.target.value);
+});
+langDialog.querySelectorAll(".language-option").forEach((button) => {
+  button.addEventListener("click", () => chooseLanguage(button.dataset.language));
+});
+langDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  chooseLanguage(state.preferences.language);
 });
 
 layersList.addEventListener("click", (event) => {
@@ -892,7 +1452,7 @@ layersList.addEventListener("click", (event) => {
   }
 });
 el("layer-add").addEventListener("click", () => {
-  const name = "Layer " + (layers.length + 1);
+  const name = I18n.t("layers.defaultName", { n: layers.length + 1 });
   layerCommand("add_layer", { name }).catch(() => {});
 });
 el("layer-remove").addEventListener("click", () => {
@@ -904,54 +1464,37 @@ layerOpacity.addEventListener("change", (event) => {
   const active = layers.find((layer) => layer.active);
   if (!active) return;
   layerCommand("set_layer_opacity", { id: active.id, opacity: Number(event.target.value) / 100 })
-    .catch((error) => { layerOpacity.value = String(Math.round(active.opacity * 100)); announce("Opacity failed: " + (error.message || error)); });
+    .catch((error) => {
+      layerOpacity.value = String(Math.round(active.opacity * 100));
+      announce(I18n.t("msg.opacityFailed", { error: error.message || error }));
+    });
 });
 layerBlend.addEventListener("change", (event) => {
   const active = layers.find((layer) => layer.active);
   if (!active) return;
   layerCommand("set_layer_blend", { id: active.id, blend: event.target.value })
-    .catch((error) => { layerBlend.value = active.blend; announce("Blend failed: " + (error.message || error)); });
+    .catch((error) => {
+      layerBlend.value = active.blend;
+      announce(I18n.t("msg.blendFailed", { error: error.message || error }));
+    });
 });
 
 document.addEventListener("keydown", (event) => {
+  if (prefsDialog.open || langDialog.open) return;
   if (event.target.closest("input, select, textarea, [contenteditable='true']")) return;
-  const mod = event.ctrlKey || event.metaKey;
-  if (mod && event.key.toLowerCase() === "z") {
-    event.preventDefault();
-    if (event.shiftKey) redo(); else undo();
-  } else if (mod && event.key.toLowerCase() === "y") {
-    event.preventDefault();
-    redo();
-  } else if (mod && event.key.toLowerCase() === "s") {
-    event.preventDefault();
-    save();
-  } else if (!mod && (event.key === "b" || event.key === "B")) {
-    setTool("brush");
-  } else if (!mod && (event.key === "e" || event.key === "E")) {
-    setTool("eraser");
-  } else if (!mod && (event.key === "s" || event.key === "S")) {
-    setTool("select");
-  } else if (!mod && (event.key === "g" || event.key === "G")) {
-    setTool("fill");
-  } else if (!mod && (event.key === "Delete" || event.key === "Backspace")) {
-    event.preventDefault();
-    clearSelection();
-  } else if (mod && event.key.toLowerCase() === "p") {
-    event.preventDefault();
-    saveProject();
-  } else if (mod && event.key.toLowerCase() === "c") {
-    event.preventDefault();
-    copyToClipboard();
-  } else if (mod && event.key.toLowerCase() === "v") {
-    event.preventDefault();
-    pasteFromClipboard();
-  }
+  const action = findShortcutForEvent(event);
+  if (!action) return;
+  event.preventDefault();
+  const handler = SHORTCUT_HANDLERS[action.id];
+  if (handler) handler();
 });
 
 setupSurface();
 refreshInputCapabilities();
 if (invoke) loadingSettings = true;
+I18n.setLanguage(state.preferences.language);
 setColor(state.color, true);
+updateShortcutUi();
 
 function onDocumentReady(doc, title) {
   engineReady = true;
@@ -960,7 +1503,7 @@ function onDocumentReady(doc, title) {
     el("doc-size").textContent = doc.width + " × " + doc.height;
   }
   applyGraphics(doc);
-  announce("Engine ready: " + title);
+  announce(I18n.t("msg.engineReady", { title }));
   refreshLayers();
 }
 
@@ -975,8 +1518,8 @@ function applyRecovered(recovery) {
   autosavePending = true;
   hint.classList.add("is-hidden");
   syncHistoryButtons();
-  showRecovery(recovery.notice || "Recovered", true);
-  announce("Recovered " + (result.title || "document"));
+  showRecovery(recovery.notice || I18n.t("doc.recovered"), true);
+  announce(I18n.t("msg.recovered", { title: result.title || I18n.t("doc.untitled") }));
   refreshLayers();
 }
 
@@ -988,7 +1531,7 @@ function applyGraphicsPreference() {
 }
 
 function startEngine() {
-  const fallbackTitle = el("doc-title").value.trim() || "Untitled painting";
+  const fallbackTitle = el("doc-title").value.trim() || I18n.t("doc.untitled");
   const startFresh = (title) => call("new_document", { width: W, height: H, title })
     .then((doc) => onDocumentReady(doc, title));
   call("recover_session", {})
@@ -1005,14 +1548,20 @@ function startEngine() {
       return startFresh(el("doc-title").value.trim() || fallbackTitle);
     })
     .catch(() => startFresh(fallbackTitle))
-    .catch((error) => announce("Engine unavailable, using local drawing: " + (error.message || error)))
+    .catch((error) => announce(I18n.t("msg.engineUnavailable", { error: error.message || error })))
     .then(() => applyGraphicsPreference());
 }
 
 if (invoke) {
   call("get_settings", {})
-    .then(applySettings)
-    .catch(() => {})
+    .then((settings) => {
+      applySettings(settings);
+      if (!state.preferences.languageChosen) showLanguageDialog();
+    })
+    .catch(() => {
+      refreshLocalizedUi();
+      showLanguageDialog();
+    })
     .then(() => {
       loadingSettings = false;
       return startEngine();
@@ -1022,16 +1571,18 @@ if (invoke) {
     autosavePending = false;
     call("autosave_now", {})
       .then((warning) => {
-        if (warning) showRecovery("Snapshot warning: " + warning, false);
+        if (warning) showRecovery(I18n.t("msg.snapshotWarning", { warning }), false);
       })
       .catch((error) => {
         autosavePending = true;
-        showRecovery("Autosave failed: " + (error.message || error), false);
+        showRecovery(I18n.t("msg.autosaveFailed", { error: error.message || error }), false);
       });
   }, 15000);
 } else {
-  disableLayers("Layers require the app");
+  disableLayers("msg.layersRequireApp");
   el("graphics-mode").disabled = true;
-  el("graphics-readout").textContent = "Local";
-  announce("Local drawing mode");
+  el("graphics-readout").textContent = I18n.t("graphics.local");
+  refreshLocalizedUi();
+  showLanguageDialog();
+  announce(I18n.t("msg.localMode"));
 }
