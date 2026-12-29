@@ -5,6 +5,7 @@ mod host;
 mod input;
 mod persist;
 mod settings;
+mod timelapse;
 mod views;
 
 use tauri::{Emitter, Manager};
@@ -665,6 +666,7 @@ pub fn run() {
         .manage(engine)
         .manage(host::PickedPaths::default())
         .manage(input::InputState::from_env())
+        .manage(timelapse::TimelapseState::default())
         .manage(views::ViewState::default())
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
@@ -710,6 +712,11 @@ pub fn run() {
             close_detached_view,
             get_accessibility_state,
             update_accessibility_state,
+            // shortcut: timelapse commands have no UI controls yet; wire toolbar/export dialog when timelapse UI lands.
+            timelapse::timelapse_record,
+            timelapse::timelapse_export_start,
+            timelapse::timelapse_export_status,
+            timelapse::timelapse_export_cancel,
         ])
         .run(tauri::generate_context!())
         .expect("error while running mocraft");
