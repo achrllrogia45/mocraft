@@ -1,3 +1,5 @@
+mod clipboard;
+mod clipboard_host;
 mod engine;
 mod host;
 mod input;
@@ -220,6 +222,26 @@ fn input_capabilities(state: tauri::State<'_, input::InputState>) -> input::Inpu
     state.capabilities()
 }
 
+#[tauri::command]
+fn copy_to_clipboard(
+    state: tauri::State<'_, EngineState>,
+    app: tauri::AppHandle,
+) -> Result<Vec<u8>, String> {
+    clipboard_host::copy_to_clipboard(&state, &app)
+}
+
+#[tauri::command]
+fn paste_from_clipboard(
+    state: tauri::State<'_, EngineState>,
+    app: tauri::AppHandle,
+    image: Option<Vec<u8>>,
+) -> Result<Frame, String> {
+    match image {
+        Some(bytes) => clipboard_host::paste_bytes(&state, &bytes),
+        None => clipboard_host::paste_from_clipboard(&state, &app),
+    }
+}
+
 pub fn run() {
     let engine = EngineState(std::sync::Mutex::new(engine::EngineSession::new(
         DEFAULT_WIDTH,
@@ -228,6 +250,7 @@ pub fn run() {
     )));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(engine)
         .manage(host::PickedPaths::default())
         .manage(input::InputState::from_env())
@@ -262,6 +285,8 @@ pub fn run() {
             clear_selection,
             deselect,
             input_capabilities,
+            copy_to_clipboard,
+            paste_from_clipboard,
         ])
         .run(tauri::generate_context!())
         .expect("error while running mocraft");

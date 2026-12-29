@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
 
+use crate::clipboard;
 use mocraft_core::{BlendMode, Color, Editor, HISTORY_CAPACITY, LayerId, Point, Size};
 use mocraft_io::png_image::encode_png;
 use mocraft_project::{Project, load_project, save_project};
@@ -595,6 +596,65 @@ impl EngineSession {
         encode_png(&surface).map_err(|error| error.to_string())
     }
 
+    /// Copy the composited image as straight-alpha RGBA8: the selected region
+    /// (cropped to `SelectionMask::bounds`, unmasked background transparent) or
+    /// the whole document when nothing is selected.
+    pub fn copy_image(&self) -> Result<(u32, u32, Vec<u8>), String> {
+        let surface = compose(self.editor.document(), &self.pixels);
+        let (left, top, right, bottom) = self
+            .selection
+            .as_ref()
+            .and_then(SelectionMask::bounds)
+            .unwrap_or((
+                0,
+                0,
+                surface.width() as i32 - 1,
+                surface.height() as i32 - 1,
+            ));
+        if right < left || bottom < top {
+            return Err("selection is outside the document".to_owned());
+        }
+        let width = (right - left + 1) as u32;
+        let height = (bottom - top + 1) as u32;
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for y in top..=bottom {
+            for x in left..=right {
+                let coverage = self
+                    .selection
+                    .as_ref()
+                    .and_then(|mask| mask.get(x, y))
+                    .unwrap_or(255);
+                let color = surface.get(x, y).unwrap_or(Color::TRANSPARENT);
+                let alpha = ((u32::from(color.a) * u32::from(coverage) + 127) / 255) as u8;
+                rgba.extend_from_slice(&[color.r, color.g, color.b, alpha]);
+            }
+        }
+        Ok((width, height, rgba))
+    }
+
+    /// Paste RGBA8 pixels onto a new transparent "Pasted" layer, clipped to
+    /// document bounds. Invalid input leaves the document and history untouched.
+    pub fn paste_image(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<Frame, String> {
+        let (width, _, rgba) = clipboard::from_rgba(width, height, rgba)?;
+        let doc_size = self.editor.size();
+        let before = self.pixels.clone();
+        let id = self
+            .editor
+            .add_layer("Pasted".to_owned())
+            .map_err(|error| format!("{error:?}"))?;
+        let mut surface = Surface::new(doc_size.width, doc_size.height);
+        for (i, chunk) in rgba.as_chunks::<4>().0.iter().enumerate() {
+            let x = (i % width as usize) as i32;
+            let y = (i / width as usize) as i32;
+            if x < doc_size.width as i32 && y < doc_size.height as i32 {
+                surface.set(x, y, Color::rgba(chunk[0], chunk[1], chunk[2], chunk[3]));
+            }
+        }
+        self.pixels.set(id, surface);
+        self.record_edit(before);
+        Ok(self.frame())
+    }
+
     pub fn snapshot_project(&self) -> Project {
         Project {
             document: self.editor.document().clone(),
@@ -791,6 +851,25 @@ mod tests {
 
     fn session() -> EngineSession {
         EngineSession::new(4, 4, "test")
+    }
+
+    fn software_session() -> EngineSession {
+        let mut session = EngineSession::new(4, 4, "test");
+        session.set_graphics_mode(GraphicsMode::Software);
+        session
+    }
+
+    fn software_paint_color(session: &mut EngineSession, x: f32, color: [u8; 4]) {
+        session
+            .apply_stroke(
+                vec![StrokePointInput {
+                    x,
+                    y: 1.0,
+                    pressure: 1.0,
+                }],
+                BrushInput { color, ..brush() },
+            )
+            .expect("stroke");
     }
 
     #[test]
@@ -1260,6 +1339,116 @@ mod tests {
         let removed = restored.remove_layer(top).expect("remove after import");
         assert_eq!(removed.layers.len(), 1);
         assert_eq!(removed.layers[0].id, bottom);
+    }
+
+    #[test]
+    fn copy_crops_merged_selection_with_transparent_unmasked_background() {
+        let mut session = software_session();
+        software_paint_color(&mut session, 0.0, [255, 0, 0, 255]);
+        software_paint_color(&mut session, 3.0, [0, 0, 255, 255]);
+        let (width, height, rgba) = session.copy_image().expect("copy full");
+        assert_eq!((width, height), (4, 4));
+        assert_eq!(rgba.len(), 4 * 4 * 4);
+        assert_eq!(
+            pixel_at(
+                &Frame {
+                    width,
+                    height,
+                    pixels: rgba.clone(),
+                    graphics: session.graphics.info(),
+                },
+                0,
+                1
+            ),
+            [255, 0, 0, 255]
+        );
+
+        // Rectangle corners are inclusive pixel centers: (2,1)..=(3,2) is 2x2.
+        session.select_rect(2.0, 1.0, 1.0, 1.0).expect("select");
+        let (width, height, rgba) = session.copy_image().expect("copy selection");
+        assert_eq!((width, height), (2, 2));
+        let cropped = Frame {
+            width,
+            height,
+            pixels: rgba,
+            graphics: session.graphics.info(),
+        };
+        assert_eq!(pixel_at(&cropped, 1, 0), [0, 0, 255, 255]);
+        // Partial coverage scales straight alpha (255 * 128 / 255 = 128).
+        assert_eq!(pixel_at(&cropped, 0, 0), [0, 0, 0, 0]);
+        assert_eq!(pixel_at(&cropped, 0, 1), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn copy_composites_visible_layers() {
+        let mut session = software_session();
+        software_paint_color(&mut session, 0.0, [255, 0, 0, 255]);
+        session.add_layer("top".to_owned()).expect("add");
+        software_paint_color(&mut session, 3.0, [10, 20, 30, 255]);
+        let bottom = session
+            .list_layers()
+            .into_iter()
+            .find(|layer| !layer.active)
+            .expect("bottom layer")
+            .id;
+        let hidden = session.set_layer_visible(bottom, false).expect("hide");
+        assert!(
+            !hidden
+                .layers
+                .iter()
+                .find(|l| l.id == bottom)
+                .unwrap()
+                .visible
+        );
+        let (_width, _height, rgba) = session.copy_image().expect("copy");
+        let frame = Frame {
+            width: 4,
+            height: 4,
+            pixels: rgba,
+            graphics: session.graphics.info(),
+        };
+        assert_eq!(pixel_at(&frame, 0, 1), [0, 0, 0, 0]);
+        assert_eq!(pixel_at(&frame, 3, 1), [10, 20, 30, 255]);
+    }
+
+    #[test]
+    fn paste_adds_active_layer_clips_to_document_and_undoes_cleanly() {
+        let mut session = software_session();
+        paint(&mut session, 0.0);
+        let before = session.layers_result();
+        let rgba: Vec<u8> = (0..3 * 3)
+            .flat_map(|i| [10 + i as u8, 20, 30, 255])
+            .collect();
+        let pasted = session.paste_image(3, 3, &rgba).expect("paste");
+        assert_eq!((pasted.width, pasted.height), (4, 4));
+        let layers = session.list_layers();
+        assert_eq!(layers.len(), 2);
+        assert_eq!(layers[1].name, "Pasted");
+        assert!(layers[1].active);
+        assert_eq!(pixel_at(&pasted, 0, 1), [13, 20, 30, 255]);
+        assert_eq!(pixel_at(&pasted, 2, 1), [15, 20, 30, 255]);
+        assert_eq!(pixel_at(&pasted, 3, 0), [19, 20, 30, 255]);
+        assert_eq!(pixel_at(&pasted, 3, 3), [0, 0, 0, 0]);
+        assert_eq!(pixel_at(&pasted, 0, 0), [255, 255, 255, 255]);
+
+        let undone = session.undo();
+        assert!(undone.changed);
+        assert_eq!(session.layers_result(), before);
+        let redone = session.redo();
+        assert!(redone.changed);
+        assert_eq!(redone.frame, pasted);
+    }
+
+    #[test]
+    fn paste_rejects_invalid_input_without_side_effects() {
+        let mut session = session();
+        paint(&mut session, 0.0);
+        let before = session.layers_result();
+        for (width, height, len) in [(0, 1, 0), (1, 0, 0), (4097, 1, 4097 * 4), (2, 1, 7)] {
+            assert!(session.paste_image(width, height, &vec![9; len]).is_err());
+            assert_eq!(session.layers_result(), before);
+        }
+        assert!(session.undo().changed, "only the stroke is in history");
     }
 
     #[test]
