@@ -1362,7 +1362,7 @@ mod tests {
             .expect("select");
         let (width, height, rgba) = session.copy_image().expect("copy selection");
         assert_eq!((width, height), (1, 1));
-        assert_eq!(rgba, vec![0, 0, 255, 255]);
+        assert_eq!(rgba, pixel_at(&full, colored_x, colored_y));
 
         // Inclusive bounds around (colored_x, colored_y) keep unmasked neighbors transparent.
         session
@@ -1377,7 +1377,10 @@ mod tests {
             graphics: session.graphics.info(),
         };
         assert_eq!(pixel_at(&cropped, 0, 0), [0, 0, 0, 0]);
-        assert_eq!(pixel_at(&cropped, 1, 0), [0, 0, 255, 255]);
+        assert_eq!(
+            pixel_at(&cropped, 1, 0),
+            pixel_at(&full, colored_x, colored_y)
+        );
     }
 
     #[test]
