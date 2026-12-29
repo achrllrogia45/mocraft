@@ -9,9 +9,9 @@
 //! - `END ` — optional terminator; any chunk after it is rejected.
 //!
 //! Linked paths are relative to a caller-supplied base directory: no absolute
-//! paths, root/prefix components, `..` segments, backslashes, NUL, or symlink
-//! escapes out of the base. Package parsing caps entry count, per-entry size,
-//! and total size.
+//! paths, root/prefix components, `.` or `..` segments, empty segments,
+//! backslashes, NUL, or symlink escapes out of the base. Package parsing caps
+//! entry count, per-entry size, and total size.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -207,6 +207,12 @@ fn validate_relative_path(relative_path: &str) -> Result<Vec<String>, PackageErr
     {
         return Err(PackageError::InvalidPath(relative_path.to_owned()));
     }
+    if relative_path
+        .split('/')
+        .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+    {
+        return Err(PackageError::InvalidPath(relative_path.to_owned()));
+    }
     let mut parts = Vec::new();
     for component in Path::new(relative_path).components() {
         match component {
@@ -216,7 +222,6 @@ fn validate_relative_path(relative_path: &str) -> Result<Vec<String>, PackageErr
                     .ok_or_else(|| PackageError::InvalidPath(relative_path.to_owned()))?;
                 parts.push(text.to_owned());
             }
-            Component::CurDir => {}
             _ => return Err(PackageError::InvalidPath(relative_path.to_owned())),
         }
     }
@@ -495,7 +500,6 @@ pub fn verify_linked(base_dir: &Path, entry: &LinkedResource) -> Result<Vec<u8>,
     if meta.len() != entry.byte_len {
         return Err(PackageError::SizeMismatch(entry.id.clone()));
     }
-    check_linked_bytes(entry, &[])?;
     let bytes = fs::read(&path)
         .map_err(|err| PackageError::File(format!("cannot read {}: {err}", path.display())))?;
     check_linked_bytes(entry, &bytes)?;
@@ -799,15 +803,10 @@ mod tests {
             (
                 "a".into(),
                 "a.bin".into(),
-                (MAX_TOTAL_RESOURCE_BYTES / 2 + 1) as u64,
+                (MAX_TOTAL_RESOURCE_BYTES - MAX_RESOURCE_BYTES + 1) as u64,
                 0,
             ),
-            (
-                "b".into(),
-                "b.bin".into(),
-                (MAX_TOTAL_RESOURCE_BYTES / 2 + 1) as u64,
-                0,
-            ),
+            ("b".into(), "b.bin".into(), MAX_RESOURCE_BYTES as u64, 0),
         ]);
         assert_eq!(
             unpack_project(&explicit_container(
