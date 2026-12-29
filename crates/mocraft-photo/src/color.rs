@@ -447,7 +447,10 @@ mod tests {
         neutral_meta.as_shot_white_xy = None;
         let mid = blend_mat(inv1, inv2, 0.5);
         let mid_inv = invert_3x3(mid).expect("mid inverse");
-        neutral_meta.as_shot_neutral = Some(mat3_vec(mid_inv, XYZ_D50));
+        // DESIGN's t = 0.241903 is the D50 daylight locus (5003 K), not the
+        // rounded XYZ_D50 white point, so project the neutral onto that xy.
+        let d50_locus = xy_to_xyz(daylight_xy_cct(5003.0));
+        neutral_meta.as_shot_neutral = Some(mat3_vec(mid_inv, d50_locus));
         let got_neutral = camera_to_linear_srgb(&neutral_meta).expect("neutral");
         let t = 0.241903;
         let want_neutral = mat3_mul(XYZ_TO_LINEAR_SRGB_D50, blend_mat(inv1, inv2, t));
