@@ -156,7 +156,7 @@ pub struct StrokePointInput {
     pub pressure: f32,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrushInput {
     pub radius: f32,
@@ -166,7 +166,7 @@ pub struct BrushInput {
     pub blend: BlendModeInput,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BlendModeInput {
     Normal,
@@ -182,6 +182,17 @@ impl From<BlendModeInput> for BlendMode {
             BlendModeInput::Multiply => Self::Multiply,
             BlendModeInput::Screen => Self::Screen,
             BlendModeInput::Erase => Self::Erase,
+        }
+    }
+}
+
+impl From<BlendMode> for BlendModeInput {
+    fn from(value: BlendMode) -> Self {
+        match value {
+            BlendMode::Normal => Self::Normal,
+            BlendMode::Multiply => Self::Multiply,
+            BlendMode::Screen => Self::Screen,
+            BlendMode::Erase => Self::Erase,
         }
     }
 }
@@ -384,6 +395,74 @@ impl EngineSession {
         edit(&mut self.editor, id).map_err(|error| format!("{error:?}"))?;
         self.record_edit(before);
         Ok(())
+    }
+
+    pub fn get_brush(&self) -> BrushInput {
+        BrushInput {
+            radius: self.brush.radius,
+            hardness: self.brush.hardness,
+            color: [
+                self.brush.color.r,
+                self.brush.color.g,
+                self.brush.color.b,
+                self.brush.color.a,
+            ],
+            opacity: self.brush.opacity,
+            blend: self.brush.blend_mode.into(),
+        }
+    }
+
+    pub fn set_brush(&mut self, brush: BrushInput) -> Result<BrushInput, String> {
+        let validated = validate_brush(brush)?;
+        self.brush = validated;
+        Ok(self.get_brush())
+    }
+
+    pub fn rename_layer(&mut self, id: u64, name: String) -> Result<LayersResult, String> {
+        let name = crate::views::validate_layer_name(&name)?;
+        self.edit_layer(|editor, id| editor.rename_layer(id, name), id)?;
+        Ok(self.layers_result())
+    }
+
+    /// Update layer name, opacity, and blend mode, recording one history step per changed field
+    /// so pixel snapshots stay aligned with core editor history.
+    pub fn update_layer_props(
+        &mut self,
+        id: u64,
+        name: String,
+        opacity: f32,
+        blend: &str,
+    ) -> Result<LayersResult, String> {
+        let name = crate::views::validate_layer_name(&name)?;
+        if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
+            return Err("layer opacity must be within 0..=1".to_owned());
+        }
+        let mode = parse_blend(blend)?;
+        let layer_id = self.layer_id(id)?;
+        let (name_changed, opacity_changed, blend_changed) = {
+            let layer = self
+                .editor
+                .find_layer(layer_id)
+                .ok_or_else(|| "unknown layer".to_owned())?;
+            (
+                layer.name() != name,
+                (layer.opacity() - opacity).abs() > f32::EPSILON,
+                layer.blend_mode() != mode,
+            )
+        };
+        if name_changed {
+            self.edit_layer(|editor, target| editor.rename_layer(target, name), id)?;
+        }
+        if opacity_changed {
+            self.edit_layer(
+                |editor, target| editor.set_layer_opacity(target, opacity),
+                id,
+            )?;
+        }
+        if blend_changed {
+            self.edit_layer(|editor, target| editor.set_blend_mode(target, mode), id)?;
+        }
+        Ok(self.layers_result())
     }
 
     pub fn add_layer(&mut self, name: String) -> Result<LayersResult, String> {
@@ -1673,5 +1752,72 @@ mod tests {
         let next = session.frame();
         assert_eq!(next.graphics.reason, fallback.graphics.reason);
         assert_eq!(next.pixels, expected.pixels);
+    }
+
+    #[test]
+    fn brush_set_and_get_validate_ranges() {
+        let mut session = session();
+        let updated = session
+            .set_brush(BrushInput {
+                radius: 12.0,
+                hardness: 0.4,
+                color: [10, 20, 30, 255],
+                opacity: 0.5,
+                blend: BlendModeInput::Multiply,
+            })
+            .expect("valid brush");
+        assert_eq!(session.get_brush(), updated);
+        assert!(
+            session
+                .set_brush(BrushInput {
+                    radius: 0.0,
+                    ..updated
+                })
+                .is_err()
+        );
+        assert!(
+            session
+                .set_brush(BrushInput {
+                    hardness: 1.5,
+                    ..updated
+                })
+                .is_err()
+        );
+        assert_eq!(session.get_brush(), updated);
+    }
+
+    #[test]
+    fn update_layer_props_validates_and_keeps_undo_aligned() {
+        let mut session = session();
+        let first_id = session.list_layers()[0].id;
+        assert!(
+            session
+                .update_layer_props(first_id, "   ".to_owned(), 0.5, "multiply")
+                .is_err()
+        );
+        assert!(
+            session
+                .update_layer_props(first_id, "Ink".to_owned(), 2.0, "normal")
+                .is_err()
+        );
+        let result = session
+            .update_layer_props(first_id, "  Ink  ".to_owned(), 0.5, "multiply")
+            .expect("update props");
+        let layer = &result.layers[0];
+        assert_eq!(layer.name, "Ink");
+        assert!((layer.opacity - 0.5).abs() < f32::EPSILON);
+        assert_eq!(layer.blend, "multiply");
+
+        // No-op update does not push an extra history entry.
+        session
+            .update_layer_props(first_id, "Ink".to_owned(), 0.5, "multiply")
+            .expect("noop update");
+        assert!(session.undo().changed);
+        assert_eq!(session.list_layers()[0].blend, "normal");
+        assert!(session.undo().changed);
+        assert!((session.list_layers()[0].opacity - 1.0).abs() < f32::EPSILON);
+        assert!(session.undo().changed);
+        assert_ne!(session.list_layers()[0].name, "Ink");
+        assert!(!session.undo().changed);
     }
 }

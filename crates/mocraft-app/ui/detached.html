@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>mocraft — Detached View</title>
+    <meta name="color-scheme" content="light" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="detached-body">
+    <div class="detached-app">
+      <header class="topbar detached-topbar">
+        <div class="brand" aria-label="mocraft detached view">
+          <span class="brand-mark" aria-hidden="true"><span></span></span>
+          <span class="brand-name">mocraft</span>
+        </div>
+        <div class="document">
+          <p id="detached-title" class="detached-title">Untitled painting</p>
+          <p class="doc-meta">
+            <span id="detached-size">—</span>
+            <span class="meta-dot" aria-hidden="true">·</span>
+            <span id="detached-sync" class="doc-status">Connecting</span>
+            <span class="meta-dot" aria-hidden="true">·</span>
+            <span id="detached-layer">Layer: —</span>
+          </p>
+        </div>
+        <div class="detached-actions" role="toolbar" aria-label="Detached view controls">
+          <button id="detached-zoom-out" class="action-button" type="button" aria-label="Zoom out" title="Zoom out (-)">−</button>
+          <button id="detached-zoom-fit" class="action-button" type="button" aria-label="Fit canvas to window" title="Fit to window (0)">Fit</button>
+          <button id="detached-zoom-in" class="action-button" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button>
+          <button id="detached-undo" class="action-button" type="button" aria-label="Undo in shared document" title="Undo (Ctrl/Cmd+Z)">Undo</button>
+          <button id="detached-redo" class="action-button" type="button" aria-label="Redo in shared document" title="Redo (Ctrl/Cmd+Shift+Z)">Redo</button>
+          <button id="detached-refresh" class="action-button" type="button" aria-label="Refresh frame" title="Refresh (R)">Refresh</button>
+        </div>
+        <p class="sr-only" id="detached-status" role="status" aria-live="polite"></p>
+      </header>
+
+      <main class="detached-stage" aria-label="Detached document canvas">
+        <div id="detached-sheet" class="sheet">
+          <canvas id="detached-canvas" width="1280" height="800" aria-label="Live document mirror" tabindex="0"></canvas>
+        </div>
+        <p id="detached-error" class="detached-message" role="alert" hidden></p>
+      </main>
+
+      <footer class="statusbar">
+        <span class="status-item"><span class="status-key">View</span><span>Detached</span></span>
+        <span class="status-item"><span class="status-key">Zoom</span><span id="detached-zoom-readout">Fit</span></span>
+        <span class="status-item"><span class="status-key">Revision</span><span id="detached-rev-readout">0</span></span>
+        <span class="status-item"><span class="status-key">Graphics</span><span id="detached-graphics-readout">—</span></span>
+        <span class="status-item status-hint">Read-only mirror · Ctrl/Cmd+Z undo · + / − zoom · 0 fit · R refresh</span>
+      </footer>
+    </div>
+    <script src="detached.js"></script>
+  </body>
+</html>
