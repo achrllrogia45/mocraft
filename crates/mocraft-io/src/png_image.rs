@@ -13,7 +13,7 @@ use crate::color::IccProfile;
 /// Maximum number of pixels allowed in a decoded or encoded image.
 pub const MAX_PIXELS: usize = 100_000_000;
 
-fn checked_pixels(width: u32, height: u32) -> Result<usize, IoError> {
+pub(crate) fn checked_pixels(width: u32, height: u32) -> Result<usize, IoError> {
     let pixels = u64::from(width).saturating_mul(u64::from(height));
     if width == 0 || height == 0 || pixels > MAX_PIXELS as u64 {
         return Err(IoError::InvalidDimensions(width, height));
