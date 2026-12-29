@@ -138,8 +138,10 @@ impl Preferences {
     }
 }
 
-/// Unknown JSON keys are ignored on load (serde's default behavior).
+/// Unknown JSON keys are ignored on load (serde's default behavior); missing
+/// fields fall back to defaults through the container-level `default`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     #[serde(rename = "title")]
     pub last_document_title: String,
