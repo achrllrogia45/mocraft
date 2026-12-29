@@ -10,6 +10,7 @@
 //! when scaling, paper presets, or printer-specific imposition are needed.`
 
 use std::fmt::Write as _;
+use std::io::Write as _;
 
 use mocraft_raster::Surface;
 
