@@ -15,6 +15,8 @@ pub enum IoError {
     InvalidDimensions(u32, u32),
     /// Malformed or unsupported image data.
     InvalidImage(String),
+    /// The image uses a colorspace this decoder cannot convert reliably.
+    UnsupportedColorSpace(String),
     /// A container chunk or file exceeds its configured bound.
     TooLarge { what: &'static str, limit: usize },
     /// Truncated input or trailing bytes where none are allowed.
@@ -34,6 +36,12 @@ impl fmt::Display for IoError {
         match self {
             Self::InvalidDimensions(w, h) => write!(f, "invalid image dimensions {w}x{h}"),
             Self::InvalidImage(msg) => write!(f, "invalid image: {msg}"),
+            Self::UnsupportedColorSpace(name) => {
+                write!(
+                    f,
+                    "unsupported JPEG colorspace {name}; convert the image to RGB first"
+                )
+            }
             Self::TooLarge { what, limit } => write!(f, "{what} exceeds limit {limit}"),
             Self::Truncated => f.write_str("truncated input"),
             Self::BadHeader => f.write_str("invalid file header"),
