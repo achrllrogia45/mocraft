@@ -708,6 +708,30 @@ function clearSelection() {
   }).catch((error) => announce("Clear selection failed: " + (error.message || error)));
 }
 
+function copyToClipboard() {
+  if (!invoke) { announce("Clipboard requires the app"); return; }
+  if (state.drawing || enginePending > 0) return;
+  enqueueEngine(() => call("copy_to_clipboard", {}))
+    .then((bytes) => {
+      if (!Array.isArray(bytes) || !bytes.length) throw new Error("invalid PNG bytes");
+      announce("Copied image to clipboard");
+    })
+    .catch((error) => announce("Copy failed: " + (error.message || error)));
+}
+
+function pasteFromClipboard() {
+  if (!invoke) { announce("Clipboard requires the app"); return; }
+  if (state.drawing || enginePending > 0) return;
+  enqueueEngine(() => call("paste_from_clipboard", {}))
+    .then((result) => {
+      paintFrame(result);
+      pushCheckpoint();
+      refreshLayers().catch(() => {});
+      announce("Pasted image as a new layer");
+    })
+    .catch((error) => announce("Paste failed: " + (error.message || error)));
+}
+
 function currentSettings() {
   return {
     title: el("doc-title").value,
@@ -820,6 +844,8 @@ el("eraser-tool").addEventListener("click", () => setTool("eraser"));
 el("select-tool").addEventListener("click", () => setTool("select"));
 el("fill-tool").addEventListener("click", () => setTool("fill"));
 el("clear-selection").addEventListener("click", clearSelection);
+el("copy").addEventListener("click", copyToClipboard);
+el("paste").addEventListener("click", pasteFromClipboard);
 el("open").addEventListener("click", openProject);
 el("save-project").addEventListener("click", saveProject);
 el("undo").addEventListener("click", undo);
@@ -913,6 +939,12 @@ document.addEventListener("keydown", (event) => {
   } else if (mod && event.key.toLowerCase() === "p") {
     event.preventDefault();
     saveProject();
+  } else if (mod && event.key.toLowerCase() === "c") {
+    event.preventDefault();
+    copyToClipboard();
+  } else if (mod && event.key.toLowerCase() === "v") {
+    event.preventDefault();
+    pasteFromClipboard();
   }
 });
 
