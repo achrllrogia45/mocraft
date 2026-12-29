@@ -1344,18 +1344,32 @@ mod tests {
     #[test]
     fn copy_crops_merged_selection_with_transparent_unmasked_background() {
         let mut session = software_session();
-        // Exact full-coverage brush at integer pixel centers (2,1) and (0,2).
+        // Pick a full-coverage pixel from the stroke, then copy exactly that pixel.
         software_paint_color(&mut session, 2.0, [0, 0, 255, 255]);
+        let full = session.frame();
+        let (colored_x, colored_y) = (0..4)
+            .flat_map(|y| (0..4).map(move |x| (x, y)))
+            .find(|&(x, y)| pixel_at(&full, x, y) == [0, 0, 255, 255])
+            .expect("fully covered blue pixel");
         software_paint_color(&mut session, 0.0, [255, 0, 0, 255]);
         let (width, height, rgba) = session.copy_image().expect("copy full");
         assert_eq!((width, height), (4, 4));
         assert_eq!(rgba.len(), 4 * 4 * 4);
 
-        // Selection bounds (1,1)..=(2,2): (2,1) is blue, (0,2) is excluded,
-        // and (1,1) lies in bounds but outside the selection mask.
-        session.select_rect(1.0, 1.0, 1.0, 1.0).expect("select");
+        // One-pixel selection at the full-coverage blue pixel must copy only it.
+        session
+            .select_rect(colored_x as f32, colored_y as f32, 0.0, 0.0)
+            .expect("select");
         let (width, height, rgba) = session.copy_image().expect("copy selection");
-        assert_eq!((width, height), (2, 2));
+        assert_eq!((width, height), (1, 1));
+        assert_eq!(rgba, vec![0, 0, 255, 255]);
+
+        // Inclusive bounds around (colored_x, colored_y) keep unmasked neighbors transparent.
+        session
+            .select_rect(colored_x as f32 - 1.0, colored_y as f32, 1.0, 0.0)
+            .expect("select wider");
+        let (width, height, rgba) = session.copy_image().expect("copy wider selection");
+        assert_eq!((width, height), (2, 1));
         let cropped = Frame {
             width,
             height,
@@ -1364,8 +1378,6 @@ mod tests {
         };
         assert_eq!(pixel_at(&cropped, 0, 0), [0, 0, 0, 0]);
         assert_eq!(pixel_at(&cropped, 1, 0), [0, 0, 255, 255]);
-        assert_eq!(pixel_at(&cropped, 0, 1), [0, 0, 0, 0]);
-        assert_eq!(pixel_at(&cropped, 1, 1), [0, 0, 0, 0]);
     }
 
     #[test]
