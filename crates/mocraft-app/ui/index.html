@@ -108,7 +108,14 @@
           <button id="clear" class="action-button" type="button" title="Clear the canvas" data-i18n-title="action.clearTitle" data-i18n="action.clear">Clear</button>
           <button id="clear-selection" class="action-button" type="button" aria-label="Clear selection" data-i18n-aria-label="action.clearSelection" disabled title="Erase pixels inside the selection" data-i18n-title="action.clearSelectionTitle" data-shortcut="selection.clear" data-i18n="action.clearSelection">Clear selection</button>
           <button id="save-project" class="action-button" type="button" aria-label="Save project to file" data-i18n-aria-label="action.saveProjectAria" title="Save the project to a file" data-i18n-title="action.saveProjectTitle" data-shortcut="file.saveProject" data-i18n="action.saveProject">Save project</button>
+          <button id="print-pdf" class="action-button" type="button" aria-label="Export the document as a print PDF" data-i18n-aria-label="action.printPdfAria" title="Export the document as an A4 PDF" data-i18n-title="action.printPdfTitle" data-i18n="action.printPdf" disabled>Print PDF</button>
           <button id="save" class="action-button action-primary" type="button" title="Download as PNG" data-i18n-title="action.saveTitle" data-shortcut="file.save" data-i18n="action.save">Save PNG</button>
+          <div class="timelapse-group" role="group" aria-label="Timelapse" data-i18n-aria-label="timelapse.group">
+            <button id="timelapse-record" class="action-button" type="button" aria-label="Record the current canvas as a timelapse frame" data-i18n-aria-label="action.recordFrameAria" title="Record the current canvas as a timelapse frame" data-i18n-title="action.recordFrameTitle" data-i18n="action.recordFrame" disabled>Record frame</button>
+            <button id="timelapse-export" class="action-button" type="button" aria-label="Export recorded frames as an animated PNG" data-i18n-aria-label="action.exportApngAria" title="Export recorded frames as an animated PNG (100 ms per frame)" data-i18n-title="action.exportApngTitle" data-i18n="action.exportApng" disabled>Export APNG</button>
+            <button id="timelapse-cancel" class="action-button" type="button" aria-label="Cancel timelapse export" data-i18n-aria-label="action.cancelExportAria" title="Cancel the running timelapse export" data-i18n-title="action.cancelExportTitle" data-i18n="action.cancelExport" disabled>Cancel</button>
+            <span id="timelapse-readout" class="timelapse-readout"></span>
+          </div>
         </div>
       </nav>
 

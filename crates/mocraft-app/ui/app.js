@@ -811,6 +811,7 @@ function end(event) {
       } catch (error) {
         const hadEngine = engineReady;
         engineReady = false;
+        syncOutputControls();
         if (hadEngine) {
           undoStack.length = 0;
           redoStack.length = 0;
@@ -1191,6 +1192,7 @@ function refreshLocalizedUi() {
   if (layers.length) renderLayers(layers.slice().reverse());
   if (layersDisabled) disableLayers(layersDisabled.key, layersDisabled.vars);
   if (!invoke) el("graphics-readout").textContent = I18n.t("graphics.local");
+  if (timelapse.readoutKey) renderTimelapseReadout(timelapse.readoutKey, timelapse.readoutVars);
   if (prefsDialog.open) renderShortcutRows();
 }
 
@@ -1267,6 +1269,7 @@ function openProject() {
     hint.classList.add("is-hidden");
     state.dirty = true;
     engineReady = true;
+    syncOutputControls();
     autosavePending = true;
     syncHistoryButtons();
     setSelection(null);
@@ -1310,6 +1313,176 @@ function save() {
     return;
   }
   download(canvas.toDataURL("image/png"), false);
+}
+
+const TIMELAPSE_DELAY_MS = 100;
+const TIMELAPSE_POLL_MS = 250;
+const timelapse = {
+  frames: 0,
+  timer: 0,
+  generation: 0,
+  starting: false,
+  running: false,
+  pollBusy: false,
+  readoutKey: "",
+  readoutVars: null,
+};
+let printBusy = false;
+
+function hasEngineDocument() {
+  return Boolean(invoke && engineReady);
+}
+
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.download = name;
+  link.href = url;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function syncOutputControls() {
+  const ready = hasEngineDocument();
+  const active = timelapse.starting || timelapse.running;
+  el("print-pdf").disabled = !ready || printBusy;
+  el("timelapse-record").disabled = !ready || active;
+  el("timelapse-export").disabled = !ready || active;
+  el("timelapse-cancel").disabled = !ready || !timelapse.running;
+}
+
+function renderTimelapseReadout(key, vars) {
+  timelapse.readoutKey = key || "";
+  timelapse.readoutVars = vars || null;
+  el("timelapse-readout").textContent = key ? I18n.t(key, vars) : "";
+}
+
+function printPdf() {
+  if (!hasEngineDocument() || printBusy) return;
+  printBusy = true;
+  syncOutputControls();
+  announce(I18n.t("msg.printPdfWorking"));
+  call("export_print_pdf", {}).then((bytes) => {
+    if (!Array.isArray(bytes) || bytes.length === 0) throw new Error("invalid PDF bytes");
+    saveBlob(new Blob([Uint8Array.from(bytes)], { type: "application/pdf" }), "document.pdf");
+    announce(I18n.t("msg.printPdfDone"));
+  }).catch((error) => {
+    announce(I18n.t("msg.printPdfFailed", { error: error.message || error }));
+  }).finally(() => {
+    printBusy = false;
+    syncOutputControls();
+  });
+}
+
+function recordTimelapseFrame() {
+  if (!hasEngineDocument() || timelapse.starting || timelapse.running) return;
+  call("timelapse_record", {}).then((count) => {
+    const frames = Number(count);
+    if (!Number.isFinite(frames)) throw new Error("invalid frame count");
+    timelapse.frames = frames;
+    renderTimelapseReadout("timelapse.frames", { count: frames });
+    announce(I18n.t("msg.timelapseRecorded", { count: frames }));
+  }).catch((error) => {
+    announce(I18n.t("msg.timelapseRecordFailed", { error: error.message || error }));
+  });
+}
+
+function stopTimelapsePoll() {
+  if (!timelapse.timer) return;
+  clearInterval(timelapse.timer);
+  timelapse.timer = 0;
+}
+
+function applyTimelapseStatus(exportStatus, generation) {
+  if (generation !== timelapse.generation || !exportStatus) return;
+  const phase = exportStatus.phase;
+  if (phase === "running") {
+    const completed = Number(exportStatus.completedFrames) || 0;
+    const total = Number(exportStatus.totalFrames) || 0;
+    timelapse.running = true;
+    syncOutputControls();
+    renderTimelapseReadout("timelapse.progress", { completed, total });
+    if (!timelapse.timer) {
+      timelapse.timer = setInterval(() => pollTimelapseExport(generation), TIMELAPSE_POLL_MS);
+    }
+    return;
+  }
+  stopTimelapsePoll();
+  timelapse.running = false;
+  syncOutputControls();
+  renderTimelapseReadout("");
+  if (phase === "complete") {
+    if (!Array.isArray(exportStatus.bytes) || exportStatus.bytes.length === 0) {
+      announce(I18n.t("msg.timelapseExportIncomplete"));
+      return;
+    }
+    saveBlob(new Blob([Uint8Array.from(exportStatus.bytes)], { type: "image/apng" }), "timelapse.apng");
+    announce(I18n.t("msg.timelapseExportDone"));
+  } else if (phase === "cancelled") {
+    announce(I18n.t("msg.timelapseExportCancelled"));
+  } else if (phase === "failed") {
+    announce(I18n.t("msg.timelapseExportFailed", { error: exportStatus.error || phase }));
+  }
+}
+
+function pollTimelapseExport(generation) {
+  if (timelapse.pollBusy || !timelapse.running || generation !== timelapse.generation) return;
+  timelapse.pollBusy = true;
+  call("timelapse_export_status", {}).then((exportStatus) => {
+    timelapse.pollBusy = false;
+    applyTimelapseStatus(exportStatus, generation);
+  }).catch((error) => {
+    timelapse.pollBusy = false;
+    if (generation !== timelapse.generation) return;
+    stopTimelapsePoll();
+    timelapse.running = false;
+    syncOutputControls();
+    renderTimelapseReadout("");
+    announce(I18n.t("msg.timelapseExportFailed", { error: error.message || error }));
+  });
+}
+
+function startTimelapseExport() {
+  if (!hasEngineDocument() || timelapse.starting || timelapse.running) return;
+  timelapse.generation += 1;
+  const generation = timelapse.generation;
+  timelapse.starting = true;
+  timelapse.pollBusy = false;
+  renderTimelapseReadout("timelapse.working");
+  syncOutputControls();
+  call("timelapse_export_start", { delayMs: TIMELAPSE_DELAY_MS }).then((exportStatus) => {
+    if (generation !== timelapse.generation) return;
+    timelapse.starting = false;
+    if (!exportStatus || typeof exportStatus !== "object") throw new Error("invalid export status");
+    timelapse.frames = 0;
+    announce(I18n.t("msg.timelapseStarted", { total: Number(exportStatus.totalFrames) || 0 }));
+    applyTimelapseStatus(exportStatus, generation);
+  }).catch((error) => {
+    if (generation !== timelapse.generation) return;
+    timelapse.starting = false;
+    stopTimelapsePoll();
+    timelapse.running = false;
+    syncOutputControls();
+    renderTimelapseReadout(timelapse.frames > 0 ? "timelapse.frames" : "", { count: timelapse.frames });
+    announce(I18n.t("msg.timelapseStartFailed", { error: error.message || error }));
+  });
+}
+
+function cancelTimelapseExport() {
+  if (!timelapse.running) return;
+  const generation = timelapse.generation;
+  el("timelapse-cancel").disabled = true;
+  call("timelapse_export_cancel", {}).then((exportStatus) => {
+    if (generation !== timelapse.generation) return;
+    applyTimelapseStatus(exportStatus, generation);
+  }).catch((error) => {
+    if (generation !== timelapse.generation) return;
+    stopTimelapsePoll();
+    timelapse.running = false;
+    syncOutputControls();
+    renderTimelapseReadout("");
+    announce(I18n.t("msg.timelapseExportFailed", { error: error.message || error }));
+  });
 }
 
 // Preferences dialog
@@ -1529,6 +1702,11 @@ el("undo").addEventListener("click", undo);
 el("redo").addEventListener("click", redo);
 el("clear").addEventListener("click", clear);
 el("save").addEventListener("click", save);
+el("print-pdf").addEventListener("click", printPdf);
+el("timelapse-record").addEventListener("click", recordTimelapseFrame);
+el("timelapse-export").addEventListener("click", startTimelapseExport);
+el("timelapse-cancel").addEventListener("click", cancelTimelapseExport);
+syncOutputControls();
 el("doc-title").addEventListener("change", persistSettings);
 el("graphics-mode").addEventListener("change", (event) => {
   if (enginePending > 0 || state.drawing) {
@@ -1997,6 +2175,7 @@ updateShortcutUi();
 
 function onDocumentReady(doc, title) {
   engineReady = true;
+  syncOutputControls();
   autosavePending = true;
   if (Number.isFinite(doc.width) && Number.isFinite(doc.height)) {
     el("doc-size").textContent = doc.width + " × " + doc.height;
@@ -2013,6 +2192,7 @@ function applyRecovered(recovery) {
   el("doc-size").textContent = frame.width + " × " + frame.height;
   if (result.title) el("doc-title").value = result.title;
   engineReady = true;
+  syncOutputControls();
   state.dirty = true;
   autosavePending = true;
   hint.classList.add("is-hidden");

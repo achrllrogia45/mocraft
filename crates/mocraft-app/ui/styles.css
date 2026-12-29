@@ -304,7 +304,24 @@ input[type="range"]::-moz-range-thumb {
 
 .fill-options select:disabled { color: #77786f; cursor: not-allowed; }
 
-.actions { margin-left: auto; gap: 7px; }
+.actions { margin-left: auto; gap: 7px; flex-wrap: wrap; }
+
+.timelapse-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-left: 10px;
+  border-left: 1px solid var(--chrome-line);
+}
+
+.timelapse-readout {
+  color: var(--chrome-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.timelapse-readout:empty { display: none; }
 
 .action-button {
   height: 34px;
