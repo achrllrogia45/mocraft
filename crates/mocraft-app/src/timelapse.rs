@@ -550,7 +550,9 @@ mod tests {
         }
     }
 
-    fn parse_png_chunks(bytes: &[u8]) -> Result<Vec<([u8; 4], &[u8])>, &'static str> {
+    type PngChunk<'a> = ([u8; 4], &'a [u8]);
+
+    fn parse_png_chunks(bytes: &[u8]) -> Result<Vec<PngChunk<'_>>, &'static str> {
         const SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
         if bytes.len() < SIGNATURE.len() || bytes[..8] != SIGNATURE {
             return Err("missing PNG signature");
