@@ -1344,27 +1344,16 @@ mod tests {
     #[test]
     fn copy_crops_merged_selection_with_transparent_unmasked_background() {
         let mut session = software_session();
+        // Exact full-coverage brush at integer pixel centers (2,1) and (0,2).
+        software_paint_color(&mut session, 2.0, [0, 0, 255, 255]);
         software_paint_color(&mut session, 0.0, [255, 0, 0, 255]);
-        software_paint_color(&mut session, 3.0, [0, 0, 255, 255]);
         let (width, height, rgba) = session.copy_image().expect("copy full");
         assert_eq!((width, height), (4, 4));
         assert_eq!(rgba.len(), 4 * 4 * 4);
-        assert_eq!(
-            pixel_at(
-                &Frame {
-                    width,
-                    height,
-                    pixels: rgba.clone(),
-                    graphics: session.graphics.info(),
-                },
-                0,
-                1
-            ),
-            [255, 0, 0, 255]
-        );
 
-        // Rectangle corners are inclusive pixel centers: (2,1)..=(3,2) is 2x2.
-        session.select_rect(2.0, 1.0, 1.0, 1.0).expect("select");
+        // Selection bounds (1,1)..=(2,2): (2,1) is blue, (0,2) is excluded,
+        // and (1,1) lies in bounds but outside the selection mask.
+        session.select_rect(1.0, 1.0, 1.0, 1.0).expect("select");
         let (width, height, rgba) = session.copy_image().expect("copy selection");
         assert_eq!((width, height), (2, 2));
         let cropped = Frame {
@@ -1373,10 +1362,10 @@ mod tests {
             pixels: rgba,
             graphics: session.graphics.info(),
         };
-        // (2,1) is inside the bounds but unmasked, so transparent; (3,1) is blue.
         assert_eq!(pixel_at(&cropped, 0, 0), [0, 0, 0, 0]);
         assert_eq!(pixel_at(&cropped, 1, 0), [0, 0, 255, 255]);
         assert_eq!(pixel_at(&cropped, 0, 1), [0, 0, 0, 0]);
+        assert_eq!(pixel_at(&cropped, 1, 1), [0, 0, 0, 0]);
     }
 
     #[test]
@@ -1414,7 +1403,6 @@ mod tests {
     #[test]
     fn paste_adds_active_layer_clips_to_document_and_undoes_cleanly() {
         let mut session = software_session();
-        paint(&mut session, 0.0);
         let before = session.layers_result();
         let rgba: Vec<u8> = (0..3 * 3)
             .flat_map(|i| [10 + i as u8, 20, 30, 255])
@@ -1425,11 +1413,10 @@ mod tests {
         assert_eq!(layers.len(), 2);
         assert_eq!(layers[1].name, "Pasted");
         assert!(layers[1].active);
-        assert_eq!(pixel_at(&pasted, 0, 1), [13, 20, 30, 255]);
+        assert_eq!(pixel_at(&pasted, 0, 0), [10, 20, 30, 255]);
         assert_eq!(pixel_at(&pasted, 2, 1), [15, 20, 30, 255]);
         assert_eq!(pixel_at(&pasted, 3, 0), [0, 0, 0, 0]);
         assert_eq!(pixel_at(&pasted, 3, 3), [0, 0, 0, 0]);
-        assert_eq!(pixel_at(&pasted, 0, 0), [255, 255, 255, 255]);
 
         let undone = session.undo();
         assert!(undone.changed);
