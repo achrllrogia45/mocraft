@@ -759,7 +759,7 @@ mod tests {
             }];
         });
         assert_invalid(&recipe, "badPixels");
-        let mut recipe = with(|r| {
+        let recipe = with(|r| {
             r.bad_pixels = vec![BadPixel { x: 0, y: 0 }; MAX_BAD_PIXELS + 1];
         });
         assert_invalid(&recipe, "badPixels");
