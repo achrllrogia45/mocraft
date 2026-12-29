@@ -9,7 +9,6 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use mocraft_core::Color;
 use mocraft_raster::Surface;
 
 use crate::IoError;
@@ -258,15 +257,14 @@ pub fn import_tiff(bytes: &[u8]) -> Result<Surface, IoError> {
             "unsupported BitsPerSample; only 8-bit samples are supported".to_owned(),
         ));
     }
-    if let Some(formats) = tags.get(&TAG_SAMPLE_FORMAT) {
-        if formats.is_empty()
+    if let Some(formats) = tags.get(&TAG_SAMPLE_FORMAT)
+        && (formats.is_empty()
             || !(formats.len() == 1 || formats.len() == channels)
-            || !formats.iter().all(|&f| f == 1)
-        {
-            return Err(IoError::InvalidImage(
-                "unsupported SampleFormat; only unsigned integer samples are supported".to_owned(),
-            ));
-        }
+            || !formats.iter().all(|&f| f == 1))
+    {
+        return Err(IoError::InvalidImage(
+            "unsupported SampleFormat; only unsigned integer samples are supported".to_owned(),
+        ));
     }
 
     let compression = one(&tags, TAG_COMPRESSION)?.unwrap_or(COMPRESSION_NONE);
@@ -285,15 +283,14 @@ pub fn import_tiff(bytes: &[u8]) -> Result<Surface, IoError> {
             "unsupported TIFF Predictor".to_owned(),
         ));
     }
-    if channels == 4 {
-        if let Some(extra) = tags.get(&TAG_EXTRA_SAMPLES) {
-            if extra.len() != 1 || !matches!(extra[0], 0 | 2) {
-                return Err(IoError::InvalidImage(
-                    "unsupported ExtraSamples; only unassociated or unspecified alpha is supported"
-                        .to_owned(),
-                ));
-            }
-        }
+    if channels == 4
+        && let Some(extra) = tags.get(&TAG_EXTRA_SAMPLES)
+        && (extra.len() != 1 || !matches!(extra[0], 0 | 2))
+    {
+        return Err(IoError::InvalidImage(
+            "unsupported ExtraSamples; only unassociated or unspecified alpha is supported"
+                .to_owned(),
+        ));
     }
 
     let rows_per_strip = one(&tags, TAG_ROWS_PER_STRIP)?.unwrap_or(1).min(height);
@@ -436,7 +433,7 @@ pub fn export_tiff(surface: &Surface) -> Result<Vec<u8>, IoError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::png_image::MAX_PIXELS;
+    use mocraft_core::Color;
 
     fn all_pixels(surface: &Surface) -> Vec<Color> {
         (0..surface.height() as i32)
@@ -644,7 +641,7 @@ mod tests {
                 (TAG_IMAGE_WIDTH, TYPE_SHORT, &[2]),
                 (TAG_IMAGE_LENGTH, TYPE_SHORT, &[2]),
                 (TAG_BITS_PER_SAMPLE, TYPE_SHORT, &[8]),
-                (TAG_COMPRESSION, TYPE_SHORT, &[COMPRESSION_PACKBITS as u32]),
+                (TAG_COMPRESSION, TYPE_SHORT, &[COMPRESSION_PACKBITS]),
                 (TAG_PHOTOMETRIC, TYPE_SHORT, &[2]),
                 (TAG_SAMPLES_PER_PIXEL, TYPE_SHORT, &[3]),
                 (TAG_ROWS_PER_STRIP, TYPE_SHORT, &[2]),
