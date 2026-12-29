@@ -295,7 +295,6 @@ fn apply_stroke(
 fn bucket_fill(
     app: tauri::AppHandle,
     state: tauri::State<'_, EngineState>,
-    view_state: tauri::State<'_, views::ViewState>,
     x: f32,
     y: f32,
     color: [u8; 4],
@@ -307,7 +306,14 @@ fn bucket_fill(
         let frame = session.bucket_fill(x, y, color, tolerance, &scope)?;
         (frame, session.title().to_owned())
     };
-    emit_sync(&app, &view_state, "fill", frame.width, frame.height, &title);
+    emit_sync(
+        &app,
+        &app.state::<views::ViewState>(),
+        "fill",
+        frame.width,
+        frame.height,
+        &title,
+    );
     Ok(frame)
 }
 
