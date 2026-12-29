@@ -50,6 +50,7 @@ const state = {
   size: 8,
   opacity: 100,
   softness: 0,
+  brushBlend: "normal",
   tolerance: 0,
   fillScope: "active",
   drawing: false,
@@ -63,6 +64,11 @@ const state = {
   selectStart: null,
   graphics: "auto",
   preferences: defaultPreferences(),
+  detachedViews: 0,
+  reducedMotion: false,
+  highContrast: false,
+  focusTarget: "canvas",
+  activeModal: null,
 };
 
 let paper = "#f6f2e9";
@@ -72,6 +78,11 @@ const invoke = (() => {
   const tauri = window.__TAURI__;
   const fn = tauri && ((tauri.core && tauri.core.invoke) || tauri.invoke);
   return typeof fn === "function" ? fn.bind(tauri.core || tauri) : null;
+})();
+const listenEvent = (() => {
+  const tauri = window.__TAURI__;
+  const fn = tauri && tauri.event && tauri.event.listen;
+  return typeof fn === "function" ? fn.bind(tauri.event) : null;
 })();
 let engineReady = false; // true only after new_document succeeds
 let loadingSettings = false;
@@ -219,6 +230,136 @@ function syncHistoryButtons() {
 function announce(message) {
   status.textContent = message;
   el("doc-state").textContent = message;
+  syncA11y({ announcement: message });
+}
+
+function showViewNotice(message, isError = false) {
+  const notice = el("view-notice");
+  if (!notice) return;
+  notice.hidden = !message;
+  notice.textContent = message || "";
+  notice.title = message || "";
+  notice.classList.toggle("is-error", Boolean(isError));
+}
+
+function updateDetachedCount(count) {
+  const numeric = Number.isFinite(count) ? Math.max(0, Math.round(count)) : 0;
+  state.detachedViews = numeric;
+  const badge = el("detached-count");
+  if (badge) {
+    badge.hidden = numeric === 0;
+    badge.textContent = String(numeric);
+    badge.setAttribute("aria-label", numeric + " detached view" + (numeric === 1 ? "" : "s") + " open");
+  }
+  renderA11yReadout();
+}
+
+function renderA11yReadout() {
+  const readout = el("a11y-readout");
+  if (!readout) return;
+  const parts = [];
+  if (state.reducedMotion) parts.push("reduced-motion");
+  if (state.highContrast) parts.push("high-contrast");
+  if (state.activeModal) parts.push("dialog:" + state.activeModal);
+  if (state.detachedViews > 0) parts.push(state.detachedViews + " view" + (state.detachedViews === 1 ? "" : "s"));
+  const text = parts.length ? parts.join(", ") : "standard";
+  readout.textContent = text;
+  readout.title = "Accessibility state (" + state.focusTarget + "): " + text;
+  readout.setAttribute("aria-label", "Accessibility state: " + text + ", focus " + state.focusTarget);
+}
+
+function syncA11y(patch = {}) {
+  const payload = { ...patch };
+  if (typeof patch.reducedMotion === "boolean") state.reducedMotion = patch.reducedMotion;
+  if (typeof patch.highContrast === "boolean") state.highContrast = patch.highContrast;
+  if (typeof patch.focusTarget === "string") state.focusTarget = patch.focusTarget;
+  if (Object.prototype.hasOwnProperty.call(patch, "activeModal")) state.activeModal = patch.activeModal;
+  renderA11yReadout();
+  if (!invoke) return;
+  call("update_accessibility_state", { update: payload }).catch(() => {});
+}
+
+// Pure focus-trap and focus-restore rules matching the unit-tested helpers in src/views.rs.
+function trapFocusIndex(current, count, shift) {
+  if (count === 0) return null;
+  const last = count - 1;
+  if (shift) {
+    return current <= 0 || current >= count ? last : current - 1;
+  }
+  return current < 0 || current >= last ? 0 : current + 1;
+}
+
+function resolveFocusRestore(hasOpener, openerConnected, hasFallback) {
+  if (hasOpener && openerConnected) return "opener";
+  if (hasFallback) return "fallback";
+  return "none";
+}
+
+function getFocusable(container) {
+  const selector = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+  return Array.from(container.querySelectorAll(selector)).filter((node) => !node.hidden && node.offsetParent !== null);
+}
+
+const appShell = el("app-shell");
+let activeModalState = null;
+
+function openModal(modalId, opener, initialFocusEl) {
+  if (activeModalState) closeModal(false);
+  const modal = el(modalId);
+  if (!modal) return;
+  modal.hidden = false;
+  if (appShell) {
+    appShell.inert = true;
+    appShell.setAttribute("aria-hidden", "true");
+  }
+  activeModalState = {
+    id: modalId,
+    modal,
+    opener: opener || document.activeElement,
+  };
+  syncA11y({ activeModal: modalId, focusTarget: "modal:" + modalId });
+  const focusables = getFocusable(modal);
+  const target = initialFocusEl && !initialFocusEl.disabled ? initialFocusEl : focusables[0];
+  if (target && typeof target.focus === "function") target.focus();
+}
+
+function closeModal(restoreFocus = true) {
+  if (!activeModalState) return;
+  const { modal, opener } = activeModalState;
+  modal.hidden = true;
+  activeModalState = null;
+  if (appShell) {
+    appShell.inert = false;
+    appShell.removeAttribute("aria-hidden");
+  }
+  syncA11y({ activeModal: null });
+  if (!restoreFocus) return;
+  const decision = resolveFocusRestore(
+    Boolean(opener && typeof opener.focus === "function"),
+    Boolean(opener && opener.isConnected),
+    Boolean(canvas && typeof canvas.focus === "function")
+  );
+  if (decision === "opener") opener.focus();
+  else if (decision === "fallback") canvas.focus();
+}
+
+function handleModalKeydown(event) {
+  if (!activeModalState) return false;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeModal(true);
+    return true;
+  }
+  if (event.key === "Tab") {
+    const focusables = getFocusable(activeModalState.modal);
+    const current = focusables.indexOf(document.activeElement);
+    const nextIndex = trapFocusIndex(current, focusables.length, event.shiftKey);
+    event.preventDefault();
+    if (nextIndex !== null) focusables[nextIndex].focus();
+    return true;
+  }
+  return false;
 }
 
 function showRecovery(message, recovered) {
@@ -247,10 +388,12 @@ function disableLayers(messageKey, vars) {
   count.setAttribute("aria-label", I18n.t("layers.unavailable"));
   el("layer-add").disabled = true;
   el("layer-remove").disabled = true;
+  el("layer-props-open").disabled = true;
   layerOpacity.disabled = true;
   layerBlend.disabled = true;
   layersNote.hidden = false;
   layersNote.textContent = I18n.t(messageKey, vars);
+  syncA11y({ layerCount: 0, activeLayerName: "" });
 }
 
 function layerCommand(command, args) {
@@ -279,7 +422,7 @@ function layerCommand(command, args) {
 function layerButton(command, layerId, disabled, title, svg) {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = command.startsWith("move") ? "layer-move" : "layer-visibility";
+  button.className = command.startsWith("move") ? "layer-move" : command === "properties" ? "layer-edit" : "layer-visibility";
   button.dataset.command = command;
   button.dataset.id = String(layerId);
   button.title = title;
@@ -292,6 +435,7 @@ function layerButton(command, layerId, disabled, title, svg) {
 const eyeSvg = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10s2.7-4.5 7.5-4.5 7.5 4.5 7.5 4.5-2.7 4.5-7.5 4.5S2.5 10 2.5 10Z"/><circle cx="10" cy="10" r="2.3"/><path class="eye-lid" d="M3 17 17 3"/></svg>';
 const upSvg = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12 5-5 5 5"/></svg>';
 const downSvg = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg>';
+const editSvg = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 13.5 13.2 4.3a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2L6.5 16H4v-2.5Z"/></svg>';
 
 function renderLayers(items) {
   layersDisabled = null;
@@ -306,6 +450,7 @@ function renderLayers(items) {
   el("layer-add").disabled = false;
   el("layer-remove").disabled = layers.length <= 1;
   const active = layers.find((layer) => layer.active);
+  el("layer-props-open").disabled = !active;
   layerOpacity.disabled = !active;
   layerBlend.disabled = !active;
   if (active) {
@@ -314,6 +459,7 @@ function renderLayers(items) {
     el("layer-opacity-value").textContent = percent + "%";
     layerBlend.value = String(active.blend).toLowerCase();
   }
+  syncA11y({ layerCount: layers.length, activeLayerName: active ? active.name : "" });
   for (const layer of layers) {
     const row = document.createElement("li");
     row.className = "layer-row" + (layer.active ? " is-active" : "");
@@ -335,8 +481,9 @@ function renderLayers(items) {
     // Position is bottom→top; the panel shows top→bottom.
     const index = indexOfLayer(layer);
     move.append(
-      layerButton("move_up", layer.id, index === layers.length - 1, I18n.t("layers.moveUp"), upSvg),
-      layerButton("move_down", layer.id, index === 0, I18n.t("layers.moveDown"), downSvg)
+      layerButton("properties", layer.id, false, "Edit properties for " + layer.name, editSvg),
+      layerButton("move_up", layer.id, index === 0, I18n.t("layers.moveUp"), upSvg),
+      layerButton("move_down", layer.id, index === layers.length - 1, I18n.t("layers.moveDown"), downSvg)
     );
 
     const meta = document.createElement("div");
@@ -357,7 +504,16 @@ function renderLayers(items) {
     };
     name.addEventListener("click", activate);
     name.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); }
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        activate();
+      } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault();
+        const items = Array.from(layersList.querySelectorAll(".layer-name"));
+        const pos = items.indexOf(name);
+        const next = event.key === "ArrowUp" ? pos - 1 : pos + 1;
+        if (next >= 0 && next < items.length) items[next].focus();
+      }
     });
     row.prepend(layerButton("visibility", layer.id, false,
       I18n.t(layer.visible ? "layers.hide" : "layers.show", { name: layer.name }), eyeSvg));
@@ -377,6 +533,7 @@ function setSelection(rect) {
   if (!rect) {
     selectionOverlay.hidden = true;
     el("clear-selection").disabled = true;
+    syncA11y({ selectionActive: false });
     return;
   }
   const screen = canvas.getBoundingClientRect();
@@ -386,6 +543,7 @@ function setSelection(rect) {
   selectionOverlay.style.height = (rect.height * screen.height / H) + "px";
   selectionOverlay.hidden = false;
   el("clear-selection").disabled = false;
+  syncA11y({ selectionActive: true });
 }
 
 function refreshLayers() {
@@ -468,6 +626,7 @@ function setTool(tool, quiet = false) {
   }
   canvas.style.cursor = tool === "select" ? "cell" : tool === "fill" ? "cell" : "crosshair";
   updateToolReadout();
+  syncA11y({ activeTool: tool });
   if (!quiet) {
     announce(I18n.t("msg.toolSelected", { tool: toolLabel(tool) }));
     persistSettings();
@@ -591,7 +750,7 @@ function strokePayload() {
       hardness: 1 - state.softness,
       color: state.tool === "eraser" ? hexRgba(paper) : hexRgba(state.color),
       opacity: state.opacity / 100,
-      blend: state.tool === "eraser" ? "erase" : "normal",
+      blend: state.tool === "eraser" ? "erase" : state.brushBlend,
     },
   };
 }
@@ -1443,6 +1602,8 @@ layersList.addEventListener("click", (event) => {
   const id = Number(button.dataset.id);
   if (command === "visibility") {
     layerCommand("set_layer_visible", { id, visible: button.getAttribute("aria-pressed") !== "true" }).catch(() => {});
+  } else if (command === "properties") {
+    openLayerModal(id, button);
   } else if (command === "move_up" || command === "move_down") {
     // Panel index counts from the top; Rust positions count from the bottom.
     const index = layers.findIndex((layer) => layer.id === id);
@@ -1450,6 +1611,10 @@ layersList.addEventListener("click", (event) => {
     const position = command === "move_up" ? bottomIndex + 1 : bottomIndex - 1;
     layerCommand("reorder_layer", { id, position }).catch(() => {});
   }
+});
+el("layer-props-open").addEventListener("click", () => {
+  const active = layers.find((layer) => layer.active);
+  if (active) openLayerModal(active.id, el("layer-props-open"));
 });
 el("layer-add").addEventListener("click", () => {
   const name = I18n.t("layers.defaultName", { n: layers.length + 1 });
@@ -1479,18 +1644,352 @@ layerBlend.addEventListener("change", (event) => {
     });
 });
 
+const FALLBACK_BRUSH_PRESETS = [
+  { id: "fine-pen", name: "Fine Pen", description: "Crisp hairline for contours and line art", radius: 1.5, hardness: 1.0, opacity: 1.0, blend: "normal" },
+  { id: "ink-brush", name: "Ink Brush", description: "Balanced opaque round brush", radius: 4.0, hardness: 0.9, opacity: 1.0, blend: "normal" },
+  { id: "soft-shader", name: "Soft Shader", description: "Feathered edge for smooth shading", radius: 14.0, hardness: 0.25, opacity: 0.45, blend: "normal" },
+  { id: "hard-round", name: "Hard Round", description: "Full-width blocking brush for flat shapes", radius: 18.0, hardness: 1.0, opacity: 1.0, blend: "normal" },
+  { id: "multiply-wash", name: "Multiply Wash", description: "Translucent darkening glaze", radius: 16.0, hardness: 0.35, opacity: 0.35, blend: "multiply" },
+  { id: "screen-glow", name: "Screen Highlight", description: "Lightening pass for highlights", radius: 12.0, hardness: 0.2, opacity: 0.4, blend: "screen" },
+  { id: "soft-eraser", name: "Soft Eraser", description: "Feathered erasing for gentle cleanup", radius: 12.0, hardness: 0.3, opacity: 0.65, blend: "erase" },
+];
+
+let brushPresets = FALLBACK_BRUSH_PRESETS.slice();
+let selectedPresetId = null;
+
+function renderBrushPreview() {
+  const preview = el("brush-preview");
+  if (!preview) return;
+  const pctx = preview.getContext("2d");
+  const w = preview.width;
+  const h = preview.height;
+  pctx.fillStyle = paper;
+  pctx.fillRect(0, 0, w, h);
+  const size = Number(el("brush-size-input").value);
+  const hardness = Number(el("brush-hardness-input").value) / 100;
+  const opacity = Number(el("brush-opacity-input").value) / 100;
+  const blend = el("brush-blend-input").value;
+  const radius = Math.min(38, Math.max(2, size / 2));
+  const [r, g, b] = blend === "erase" ? [246, 242, 233] : hexRgba(state.color);
+  const grad = pctx.createRadialGradient(w / 2, h / 2, radius * hardness, w / 2, h / 2, radius);
+  grad.addColorStop(0, `rgba(${r},${g},${b},${opacity})`);
+  grad.addColorStop(1, `rgba(${r},${g},${b},${hardness >= 0.99 ? opacity : 0})`);
+  pctx.fillStyle = grad;
+  pctx.beginPath();
+  pctx.arc(w / 2, h / 2, radius, 0, Math.PI * 2);
+  pctx.fill();
+  if (blend === "erase") {
+    pctx.strokeStyle = "#8a8579";
+    pctx.lineWidth = 1;
+    pctx.setLineDash([3, 3]);
+    pctx.stroke();
+    pctx.setLineDash([]);
+  }
+}
+
+function selectBrushPreset(preset) {
+  selectedPresetId = preset.id;
+  const diameter = Math.min(64, Math.max(1, Math.round(preset.radius * 2)));
+  const hardness = Math.min(100, Math.max(0, Math.round(preset.hardness * 100 / 5) * 5));
+  const opacity = Math.min(100, Math.max(5, Math.round(preset.opacity * 100 / 5) * 5));
+  el("brush-size-input").value = String(diameter);
+  el("brush-size-value").textContent = diameter + " px";
+  el("brush-hardness-input").value = String(hardness);
+  el("brush-hardness-value").textContent = hardness + "%";
+  el("brush-opacity-input").value = String(opacity);
+  el("brush-opacity-value").textContent = opacity + "%";
+  el("brush-blend-input").value = preset.blend;
+  el("brush-presets-list").querySelectorAll(".preset-option").forEach((node) => {
+    node.setAttribute("aria-selected", String(node.dataset.presetId === preset.id));
+  });
+  renderBrushPreview();
+}
+
+function renderBrushPresets() {
+  const list = el("brush-presets-list");
+  list.replaceChildren();
+  for (const preset of brushPresets) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "preset-option";
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", String(preset.id === selectedPresetId));
+    button.dataset.presetId = preset.id;
+
+    const title = document.createElement("span");
+    title.className = "preset-name";
+    title.textContent = preset.name;
+    const desc = document.createElement("span");
+    desc.className = "preset-desc";
+    desc.textContent = preset.description;
+    const meta = document.createElement("span");
+    meta.className = "preset-meta";
+    meta.textContent = Math.round(preset.radius * 2) + " px · " + Math.round(preset.hardness * 100) + "% hard · " + preset.blend;
+    button.append(title, desc, meta);
+    button.addEventListener("click", () => selectBrushPreset(preset));
+    button.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const items = Array.from(list.querySelectorAll(".preset-option"));
+        const pos = items.indexOf(button);
+        const next = event.key === "ArrowDown" ? pos + 1 : pos - 1;
+        if (next >= 0 && next < items.length) {
+          items[next].focus();
+          selectBrushPreset(brushPresets[next]);
+        }
+      }
+    });
+    list.append(button);
+  }
+}
+
+function openBrushModal(opener) {
+  el("brush-modal-error").hidden = true;
+  el("brush-size-input").value = String(state.size);
+  el("brush-size-value").textContent = state.size + " px";
+  const hardness = Math.round((1 - state.softness) * 100 / 5) * 5;
+  el("brush-hardness-input").value = String(hardness);
+  el("brush-hardness-value").textContent = hardness + "%";
+  el("brush-opacity-input").value = String(state.opacity);
+  el("brush-opacity-value").textContent = state.opacity + "%";
+  el("brush-blend-input").value = state.tool === "eraser" ? "erase" : state.brushBlend;
+  const load = invoke
+    ? call("list_brush_presets", {}).then((items) => {
+        if (Array.isArray(items) && items.length) brushPresets = items;
+      }).catch(() => {})
+    : Promise.resolve();
+  load.then(() => {
+    renderBrushPresets();
+    renderBrushPreview();
+    openModal("brush-modal", opener, el("brush-size-input"));
+  });
+}
+
+function applyBrushModal() {
+  const size = Number(el("brush-size-input").value);
+  const hardness = Number(el("brush-hardness-input").value) / 100;
+  const opacity = Number(el("brush-opacity-input").value);
+  const blend = el("brush-blend-input").value;
+  const errEl = el("brush-modal-error");
+  errEl.hidden = true;
+
+  const commitLocal = () => {
+    state.brushBlend = blend;
+    setBrushSize(size, true);
+    setBrushSoftness(1 - hardness);
+    setBrushOpacity(opacity, true);
+    if (blend === "erase") setTool("eraser", true);
+    else if (state.tool === "eraser") setTool("brush", true);
+    persistSettings();
+    closeModal(true);
+    announce("Brush applied: " + size + " px, " + blend);
+  };
+
+  if (!invoke || !engineReady) {
+    commitLocal();
+    return;
+  }
+  call("set_brush", {
+    brush: {
+      radius: size / 2,
+      hardness,
+      color: blend === "erase" ? hexRgba(paper) : hexRgba(state.color),
+      opacity: opacity / 100,
+      blend,
+    },
+  }).then(commitLocal).catch((error) => {
+    errEl.hidden = false;
+    errEl.textContent = "Could not apply brush: " + (error.message || error);
+  });
+}
+
+let editingLayerId = null;
+
+function openLayerModal(layerId, opener) {
+  const layer = layers.find((item) => item.id === layerId);
+  if (!layer) {
+    announce("Select a layer first");
+    return;
+  }
+  editingLayerId = layer.id;
+  el("layer-name-input").value = layer.name;
+  const percent = Math.round(Number(layer.opacity) * 100);
+  el("layer-modal-opacity").value = String(percent);
+  el("layer-modal-opacity-value").textContent = percent + "%";
+  el("layer-modal-blend").value = String(layer.blend).toLowerCase();
+  el("layer-modal-visible").checked = Boolean(layer.visible);
+  el("layer-modal-error").hidden = true;
+  openModal("layer-modal", opener, el("layer-name-input"));
+}
+
+function submitLayerModal(event) {
+  event.preventDefault();
+  const layer = layers.find((item) => item.id === editingLayerId);
+  const errEl = el("layer-modal-error");
+  if (!layer) {
+    closeModal(true);
+    return;
+  }
+  const name = el("layer-name-input").value.trim();
+  if (!name) {
+    errEl.hidden = false;
+    errEl.textContent = "Layer name cannot be empty.";
+    el("layer-name-input").focus();
+    return;
+  }
+  if (name.length > 64) {
+    errEl.hidden = false;
+    errEl.textContent = "Layer name must be 64 characters or fewer.";
+    el("layer-name-input").focus();
+    return;
+  }
+  const opacity = Number(el("layer-modal-opacity").value) / 100;
+  const blend = el("layer-modal-blend").value;
+  const visible = Boolean(el("layer-modal-visible").checked);
+  errEl.hidden = true;
+
+  const saveBtn = el("layer-modal-save");
+  saveBtn.disabled = true;
+  layerCommand("update_layer_props", { id: layer.id, name, opacity, blend })
+    .then(() => (visible !== Boolean(layer.visible)
+      ? layerCommand("set_layer_visible", { id: layer.id, visible })
+      : null))
+    .then(() => {
+      closeModal(true);
+      announce("Updated layer " + name);
+    })
+    .catch((error) => {
+      errEl.hidden = false;
+      errEl.textContent = "Layer update failed: " + (error.message || error);
+    })
+    .finally(() => {
+      saveBtn.disabled = false;
+    });
+}
+
+function openDetachedView() {
+  if (!invoke) {
+    showViewNotice("Detached views require the desktop app.", true);
+    announce("Detached view unavailable in browser mode");
+    return;
+  }
+  showViewNotice("");
+  call("open_detached_view", {})
+    .then((info) => {
+      showViewNotice("Opened " + info.label, false);
+      announce("Opened detached view " + info.label);
+      return call("list_detached_views", {}).then((list) => {
+        if (Array.isArray(list)) updateDetachedCount(list.length);
+      });
+    })
+    .catch((error) => {
+      const msg = "Detached view unavailable: " + (error.message || error);
+      showViewNotice(msg, true);
+      announce(msg);
+    });
+}
+
+el("open-detached-view").addEventListener("click", openDetachedView);
+el("brush-picker-open").addEventListener("click", () => openBrushModal(el("brush-picker-open")));
+el("brush-modal-close").addEventListener("click", () => closeModal(true));
+el("brush-modal-cancel").addEventListener("click", () => closeModal(true));
+el("brush-modal-apply").addEventListener("click", applyBrushModal);
+el("brush-size-input").addEventListener("input", (event) => {
+  el("brush-size-value").textContent = event.target.value + " px";
+  renderBrushPreview();
+});
+el("brush-hardness-input").addEventListener("input", (event) => {
+  el("brush-hardness-value").textContent = event.target.value + "%";
+  renderBrushPreview();
+});
+el("brush-opacity-input").addEventListener("input", (event) => {
+  el("brush-opacity-value").textContent = event.target.value + "%";
+  renderBrushPreview();
+});
+el("brush-blend-input").addEventListener("change", renderBrushPreview);
+el("layer-modal-close").addEventListener("click", () => closeModal(true));
+el("layer-modal-cancel").addEventListener("click", () => closeModal(true));
+el("layer-modal-opacity").addEventListener("input", (event) => {
+  el("layer-modal-opacity-value").textContent = event.target.value + "%";
+});
+el("layer-modal-form").addEventListener("submit", submitLayerModal);
+
+for (const modalId of ["brush-modal", "layer-modal"]) {
+  el(modalId).addEventListener("mousedown", (event) => {
+    if (event.target === el(modalId)) closeModal(true);
+  });
+}
+
+function initAccessibilityObservers() {
+  const motionQuery = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+  const contrastQuery = window.matchMedia && window.matchMedia("(prefers-contrast: more)");
+  const applyPrefs = () => {
+    const reducedMotion = Boolean(motionQuery && motionQuery.matches);
+    const highContrast = Boolean(contrastQuery && contrastQuery.matches);
+    document.documentElement.dataset.reducedMotion = String(reducedMotion);
+    document.documentElement.dataset.highContrast = String(highContrast);
+    syncA11y({ reducedMotion, highContrast });
+  };
+  applyPrefs();
+  if (motionQuery && motionQuery.addEventListener) motionQuery.addEventListener("change", applyPrefs);
+  if (contrastQuery && contrastQuery.addEventListener) contrastQuery.addEventListener("change", applyPrefs);
+
+  document.addEventListener("focusin", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    let region = "workspace";
+    if (target.closest("#brush-modal")) region = "modal:brush-modal";
+    else if (target.closest("#layer-modal")) region = "modal:layer-modal";
+    else if (target.closest(".layers-panel")) region = "layers";
+    else if (target.closest(".toolbar")) region = "toolbar";
+    else if (target.closest(".topbar")) region = "topbar";
+    else if (target === canvas) region = "canvas";
+    if (region !== state.focusTarget) syncA11y({ focusTarget: region });
+  });
+
+  if (listenEvent) {
+    listenEvent("mocraft-a11y-changed", (event) => {
+      const payload = event && event.payload;
+      if (payload && typeof payload.detachedViews === "number") {
+        updateDetachedCount(payload.detachedViews);
+      }
+    }).catch(() => {});
+  }
+}
+
 document.addEventListener("keydown", (event) => {
+  if (handleModalKeydown(event)) return;
   if (prefsDialog.open || langDialog.open) return;
   if (event.target.closest("input, select, textarea, [contenteditable='true']")) return;
   const action = findShortcutForEvent(event);
-  if (!action) return;
-  event.preventDefault();
-  const handler = SHORTCUT_HANDLERS[action.id];
-  if (handler) handler();
+  if (action) {
+    event.preventDefault();
+    const handler = SHORTCUT_HANDLERS[action.id];
+    if (handler) handler();
+    return;
+  }
+  const mod = event.ctrlKey || event.metaKey || event.altKey;
+  if (!mod && (event.key === "k" || event.key === "K")) {
+    event.preventDefault();
+    openBrushModal(el("brush-picker-open"));
+  } else if (!mod && (event.key === "l" || event.key === "L")) {
+    event.preventDefault();
+    const active = layers.find((layer) => layer.active);
+    if (active) openLayerModal(active.id, el("layer-props-open"));
+  } else if (!mod && (event.key === "v" || event.key === "V")) {
+    event.preventDefault();
+    openDetachedView();
+  } else if (!mod && event.key === "Escape" && state.selection) {
+    event.preventDefault();
+    if (invoke) call("deselect", {}).catch(() => {});
+    setSelection(null);
+    announce("Selection cleared");
+  }
 });
 
 setupSurface();
 refreshInputCapabilities();
+initAccessibilityObservers();
 if (invoke) loadingSettings = true;
 I18n.setLanguage(state.preferences.language);
 setColor(state.color, true);

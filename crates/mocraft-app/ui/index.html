@@ -8,8 +8,9 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <div class="app">
-      <header class="topbar">
+    <a class="skip-link" href="#canvas">Skip to canvas</a>
+    <div id="app-shell" class="app">
+      <header class="topbar" role="banner">
         <div class="brand" aria-label="mocraft">
           <span class="brand-mark" aria-hidden="true"><span></span></span>
           <span class="brand-name">mocraft</span>
@@ -17,9 +18,23 @@
         <div class="document">
           <label class="sr-only" for="doc-title" data-i18n="doc.titleLabel">Document title</label>
           <input id="doc-title" class="doc-title" value="Untitled painting" maxlength="64" spellcheck="false" />
-          <p class="doc-meta"><span id="doc-size">1280 × 800</span><span class="meta-dot" aria-hidden="true">·</span><span id="doc-state" class="doc-status" data-i18n="doc.ready">Ready</span><span id="recovery-badge" class="recovery-badge" hidden data-i18n="doc.recovered">Recovered</span><span id="recovery-notice" class="recovery-notice" role="status" hidden></span></p>
+          <p class="doc-meta">
+            <span id="doc-size">1280 × 800</span>
+            <span class="meta-dot" aria-hidden="true">·</span>
+            <span id="doc-state" class="doc-status" data-i18n="doc.ready">Ready</span>
+            <span id="recovery-badge" class="recovery-badge" hidden data-i18n="doc.recovered">Recovered</span>
+            <span id="recovery-notice" class="recovery-notice" role="status" hidden></span>
+            <span id="view-notice" class="view-notice" role="status" hidden></span>
+          </p>
         </div>
-        <button id="prefs-open" class="action-button prefs-open" type="button" data-i18n="prefs.open" data-i18n-title="prefs.openTitle" data-shortcut="prefs.open" title="Preferences">Preferences</button>
+        <div class="topbar-actions" role="group" aria-label="Window views">
+          <button id="open-detached-view" class="action-button topbar-button" type="button" aria-label="Open detached document view" title="Open the current document in a second window (V)">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="10" height="8" rx="1.2"/><path d="M7.5 14.5h9a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-2"/></svg>
+            <span>New view</span>
+            <span id="detached-count" class="view-badge" hidden>0</span>
+          </button>
+          <button id="prefs-open" class="action-button prefs-open" type="button" data-i18n="prefs.open" data-i18n-title="prefs.openTitle" data-shortcut="prefs.open" title="Preferences">Preferences</button>
+        </div>
         <p class="sr-only" id="status" role="status" aria-live="polite"></p>
       </header>
 
@@ -40,6 +55,10 @@
           <button id="fill-tool" class="tool-button" type="button" aria-label="Bucket fill tool" data-i18n-aria-label="tool.fillLabel" aria-pressed="false" title="Bucket fill" data-i18n-title="tool.fill.title" data-shortcut="tool.fill">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10.2 10 3.7l6.3 6.3a1.4 1.4 0 0 1 0 2l-4.3 4.3a1.4 1.4 0 0 1-2 0L3.5 12.2a1.4 1.4 0 0 1 0-2Z"/><path d="M14.4 4.1c.6-.7 1.5-1 2.2-.5.7.5.5 1.6-.3 2.3"/><circle cx="7.3" cy="12.9" r="1"/><circle cx="10.1" cy="15" r=".8"/></svg>
             <span data-i18n="tool.fill">Fill</span>
+          </button>
+          <button id="brush-picker-open" class="tool-button" type="button" aria-haspopup="dialog" aria-controls="brush-modal" aria-label="Open brush picker" title="Brush picker (K)">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="14" cy="6" r="1.4"/><circle cx="6" cy="14" r="1.4"/><circle cx="13.8" cy="13.8" r="2.8"/></svg>
+            <span>Brushes</span>
           </button>
         </div>
 
@@ -62,12 +81,12 @@
 
         <div class="tool-group range-group">
           <label for="size-input"><span data-i18n="field.size">Size</span> <output id="size-value" for="size-input">8 px</output></label>
-          <input id="size-input" type="range" min="1" max="64" value="8" />
+          <input id="size-input" type="range" min="1" max="64" value="8" aria-label="Brush size" />
         </div>
 
         <div class="tool-group range-group">
           <label for="opacity-input"><span data-i18n="field.opacity">Opacity</span> <output id="opacity-value" for="opacity-input">100%</output></label>
-          <input id="opacity-input" type="range" min="5" max="100" value="100" step="5" />
+          <input id="opacity-input" type="range" min="5" max="100" value="100" step="5" aria-label="Brush opacity" />
         </div>
 
         <div class="tool-group range-group fill-options">
@@ -80,7 +99,7 @@
           </select>
         </div>
 
-        <div class="tool-group actions">
+        <div class="tool-group actions" role="group" aria-label="Document actions">
           <button id="copy" class="action-button" type="button" aria-label="Copy image to clipboard" data-i18n-aria-label="action.copyAria" title="Copy image to clipboard" data-i18n-title="action.copyTitle" data-shortcut="edit.copy" data-i18n="action.copy">Copy</button>
           <button id="paste" class="action-button" type="button" aria-label="Paste image from clipboard" data-i18n-aria-label="action.pasteAria" title="Paste image from clipboard" data-i18n-title="action.pasteTitle" data-shortcut="edit.paste" data-i18n="action.paste">Paste</button>
           <button id="open" class="action-button" type="button" aria-label="Open a saved project" data-i18n-aria-label="action.openTitle" title="Open a saved project" data-i18n-title="action.openTitle" data-i18n="action.open">Open</button>
@@ -117,6 +136,7 @@
             <button id="layer-add" class="action-button" type="button" title="Add a new layer above the active layer" data-i18n-title="layers.addTitle" data-i18n="layers.add">Add layer</button>
             <button id="layer-remove" class="action-button" type="button" aria-label="Remove active layer" data-i18n-aria-label="layers.removeAria" disabled title="Remove the active layer" data-i18n-title="layers.removeTitle" data-i18n="layers.remove">Remove</button>
           </div>
+          <button id="layer-props-open" class="action-button" type="button" aria-haspopup="dialog" aria-controls="layer-modal" aria-label="Edit active layer properties" title="Edit layer name, opacity, and blend mode (L)" disabled>Layer properties…</button>
           <div class="panel-controls">
             <label class="layer-field" for="layer-opacity"><span data-i18n="field.opacity">Opacity</span> <output id="layer-opacity-value" for="layer-opacity">100%</output></label>
             <input id="layer-opacity" type="range" min="0" max="100" step="5" value="100" aria-label="Active layer opacity" data-i18n-aria-label="layers.opacityInput" />
@@ -132,13 +152,14 @@
         </aside>
       </main>
 
-      <footer class="statusbar">
+      <footer class="statusbar" role="contentinfo">
         <span class="status-item"><span class="status-key" data-i18n="status.tool">Tool</span><span id="tool-readout" data-i18n="tool.brush">Brush</span></span>
         <span class="status-item"><span class="status-key" data-i18n="status.color">Color</span><span id="ink-readout">#22201E</span></span>
         <span class="status-item"><span class="status-key" data-i18n="status.size">Size</span><span id="size-readout">8 px</span></span>
         <span class="status-item"><span class="status-key" data-i18n="status.opacity">Opacity</span><span id="opacity-readout">100%</span></span>
         <span class="status-item"><span class="status-key" data-i18n="status.graphics">Graphics</span><select id="graphics-mode" class="status-select" aria-label="Graphics mode" data-i18n-aria-label="graphics.mode"><option value="auto" selected data-i18n="graphics.auto">Auto</option><option value="software" data-i18n="graphics.software">Software</option></select><span id="graphics-readout">—</span></span>
         <span class="status-item"><span class="status-key" data-i18n="status.input">Input</span><span id="input-readout" aria-label="Input capabilities" data-i18n-aria-label="input.capabilities">pointer</span></span>
+        <span class="status-item"><span class="status-key">A11y</span><span id="a11y-readout" aria-label="Accessibility state">standard</span></span>
         <span id="status-hint" class="status-hint"></span>
       </footer>
     </div>
@@ -241,6 +262,93 @@
         </footer>
       </div>
     </dialog>
+
+    <div id="brush-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="brush-modal-title" hidden>
+      <div class="modal-card modal-wide">
+        <header class="modal-header">
+          <h2 id="brush-modal-title">Brush Picker</h2>
+          <button id="brush-modal-close" class="modal-close" type="button" aria-label="Close brush picker">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>
+          </button>
+        </header>
+        <div class="modal-body brush-modal-body">
+          <div class="brush-presets-col">
+            <p class="modal-section-label" id="brush-presets-label">Presets</p>
+            <div id="brush-presets-list" class="preset-list" role="listbox" aria-labelledby="brush-presets-label"></div>
+          </div>
+          <div class="brush-params-col">
+            <div class="brush-preview-box" aria-label="Brush tip preview">
+              <canvas id="brush-preview" width="160" height="100" aria-label="Live brush dab preview"></canvas>
+            </div>
+            <div class="modal-field">
+              <label for="brush-size-input">Size <output id="brush-size-value" for="brush-size-input">8 px</output></label>
+              <input id="brush-size-input" type="range" min="1" max="64" step="1" value="8" aria-label="Brush picker size" />
+            </div>
+            <div class="modal-field">
+              <label for="brush-hardness-input">Hardness <output id="brush-hardness-value" for="brush-hardness-input">100%</output></label>
+              <input id="brush-hardness-input" type="range" min="0" max="100" step="5" value="100" aria-label="Brush hardness" />
+            </div>
+            <div class="modal-field">
+              <label for="brush-opacity-input">Opacity <output id="brush-opacity-value" for="brush-opacity-input">100%</output></label>
+              <input id="brush-opacity-input" type="range" min="5" max="100" step="5" value="100" aria-label="Brush picker opacity" />
+            </div>
+            <div class="modal-field">
+              <label for="brush-blend-input">Blend mode</label>
+              <select id="brush-blend-input" aria-label="Brush blend mode">
+                <option value="normal">Normal</option>
+                <option value="multiply">Multiply</option>
+                <option value="screen">Screen</option>
+                <option value="erase">Erase</option>
+              </select>
+            </div>
+            <p id="brush-modal-error" class="modal-error" role="alert" hidden></p>
+          </div>
+        </div>
+        <footer class="modal-footer">
+          <button id="brush-modal-cancel" class="action-button" type="button" aria-label="Cancel brush changes">Cancel</button>
+          <button id="brush-modal-apply" class="action-button action-primary" type="button" aria-label="Apply brush settings">Apply brush</button>
+        </footer>
+      </div>
+    </div>
+
+    <div id="layer-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="layer-modal-title" hidden>
+      <div class="modal-card">
+        <header class="modal-header">
+          <h2 id="layer-modal-title">Layer Properties</h2>
+          <button id="layer-modal-close" class="modal-close" type="button" aria-label="Close layer properties">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg>
+          </button>
+        </header>
+        <form id="layer-modal-form" class="modal-body" novalidate>
+          <div class="modal-field">
+            <label for="layer-name-input">Name</label>
+            <input id="layer-name-input" class="modal-text-input" type="text" maxlength="64" autocomplete="off" spellcheck="false" required aria-describedby="layer-modal-error" />
+          </div>
+          <div class="modal-field">
+            <label for="layer-modal-opacity">Opacity <output id="layer-modal-opacity-value" for="layer-modal-opacity">100%</output></label>
+            <input id="layer-modal-opacity" type="range" min="0" max="100" step="5" value="100" aria-label="Layer opacity" />
+          </div>
+          <div class="modal-field">
+            <label for="layer-modal-blend">Blend mode</label>
+            <select id="layer-modal-blend" aria-label="Layer blend mode">
+              <option value="normal">Normal</option>
+              <option value="multiply">Multiply</option>
+              <option value="screen">Screen</option>
+              <option value="erase">Erase</option>
+            </select>
+          </div>
+          <label class="modal-checkbox">
+            <input id="layer-modal-visible" type="checkbox" checked />
+            <span>Visible on canvas</span>
+          </label>
+          <p id="layer-modal-error" class="modal-error" role="alert" hidden></p>
+          <footer class="modal-footer">
+            <button id="layer-modal-cancel" class="action-button" type="button" aria-label="Cancel layer edits">Cancel</button>
+            <button id="layer-modal-save" class="action-button action-primary" type="submit" aria-label="Save layer properties">Save layer</button>
+          </footer>
+        </form>
+      </div>
+    </div>
 
     <script src="i18n.js"></script>
     <script src="shortcuts.js"></script>
