@@ -16,6 +16,13 @@
 //! canvas pixels at `mocraft_io::png_image::MAX_PIXELS`; save rejects projects
 //! beyond those limits so every saved project can be loaded back.
 
+pub mod package;
+
+pub use package::{
+    LinkedResource, LinkedResourceInput, PackageError, PackageManifest, UnpackedPackage,
+    linked_checksum, pack_project, unpack_project, verify_linked, write_back_linked,
+};
+
 use std::fmt;
 
 use mocraft_core::{BlendMode, CoreError, Document, Size};
