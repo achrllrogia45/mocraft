@@ -74,8 +74,11 @@ pub fn export_psd(
         write_layer_record(&mut out, layer);
     }
     for layer in layers {
-        push_u16(&mut out, 0);
-        write_planes(&mut out, &layer.surface);
+        let rgba = layer.surface.to_rgba();
+        for channel in 0..4 {
+            push_u16(&mut out, 0);
+            out.extend(rgba.as_chunks::<4>().0.iter().map(|pixel| pixel[channel]));
+        }
     }
     if raw_info_len % 2 == 1 {
         out.push(0);
