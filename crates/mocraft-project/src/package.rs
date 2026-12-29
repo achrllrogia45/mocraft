@@ -799,20 +799,26 @@ mod tests {
                 "resource too large"
             )))
         );
-        let sum_overflow = manifest_for(&[
-            (
-                "a".into(),
-                "a.bin".into(),
-                (MAX_TOTAL_RESOURCE_BYTES - MAX_RESOURCE_BYTES + 1) as u64,
-                0,
-            ),
-            ("b".into(), "b.bin".into(), MAX_RESOURCE_BYTES as u64, 0),
-        ]);
+        let count = MAX_TOTAL_RESOURCE_BYTES / MAX_RESOURCE_BYTES + 1;
+        let sum_overflow = manifest_for(
+            &(0..count)
+                .map(|i| {
+                    (
+                        format!("r{i}"),
+                        format!("{i}.bin"),
+                        MAX_RESOURCE_BYTES as u64,
+                        0,
+                    )
+                })
+                .collect::<Vec<_>>(),
+        );
+        let res_ids: Vec<String> = (0..count).map(|i| format!("r{i}")).collect();
+        let res_chunks: Vec<(&str, &[u8])> = res_ids
+            .iter()
+            .map(|id| (id.as_str(), b"".as_slice()))
+            .collect();
         assert_eq!(
-            unpack_project(&explicit_container(
-                &sum_overflow,
-                &[("a", b""), ("b", b"")]
-            )),
+            unpack_project(&explicit_container(&sum_overflow, &res_chunks)),
             Err(PackageError::Package(ProjectError::Malformed(
                 "total resource size limit exceeded"
             )))
