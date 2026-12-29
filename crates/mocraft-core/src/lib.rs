@@ -8,11 +8,13 @@ pub mod color;
 pub mod document;
 pub mod geometry;
 pub mod history;
+pub mod scratch;
 
 pub use color::Color;
 pub use document::{BlendMode, CoreError, Document, Layer, LayerId};
 pub use geometry::{Point, Rect, Size};
 pub use history::{Editor, HISTORY_CAPACITY};
+pub use scratch::{Checksum, Latest, ScratchError, ScratchStore, Snapshot};
 
 #[cfg(test)]
 mod tests;

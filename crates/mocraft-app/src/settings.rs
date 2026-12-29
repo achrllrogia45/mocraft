@@ -1,8 +1,7 @@
 //! Persisted user settings and their trusted host commands.
 
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, command};
@@ -45,29 +44,6 @@ fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("cannot resolve config directory: {e}"))
 }
 
-/// Writes via a temp file in the same directory then renames, so a crash cannot
-/// leave a half-written settings file.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| "no settings directory".to_string())?;
-    fs::create_dir_all(dir).map_err(|e| format!("cannot create config directory: {e}"))?;
-    static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let tmp = dir.join(format!(
-        "settings.json.tmp.{}.{}",
-        std::process::id(),
-        NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    {
-        let mut file =
-            fs::File::create(&tmp).map_err(|e| format!("cannot create temp settings file: {e}"))?;
-        file.write_all(bytes)
-            .and_then(|()| file.flush())
-            .map_err(|e| format!("cannot write temp settings file: {e}"))?;
-    }
-    fs::rename(&tmp, path).map_err(|e| format!("cannot commit settings file: {e}"))
-}
-
 #[command]
 pub fn get_settings(app: tauri::AppHandle) -> Result<Settings, String> {
     let path = settings_path(&app)?;
@@ -83,7 +59,7 @@ pub fn set_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), Str
     let path = settings_path(&app)?;
     let bytes = serde_json::to_vec_pretty(&settings)
         .map_err(|e| format!("cannot serialize settings: {e}"))?;
-    write_atomic(&path, &bytes)
+    crate::persist::write_atomic(&path, &bytes)
 }
 
 #[cfg(test)]

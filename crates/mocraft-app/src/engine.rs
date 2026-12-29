@@ -10,6 +10,8 @@ use mocraft_raster::{Brush, SelectionMask, StrokePoint, Surface, draw_stroke};
 use mocraft_render::{LayerPixels, compose};
 use serde::{Deserialize, Serialize};
 
+use crate::persist::Persist;
+
 pub const DEFAULT_WIDTH: u32 = 1280;
 pub const DEFAULT_HEIGHT: u32 = 800;
 pub const MAX_DIMENSION: u32 = 4096;
@@ -29,6 +31,7 @@ pub struct EngineSession {
     undo_pixels: VecDeque<LayerPixels>,
     redo_pixels: VecDeque<LayerPixels>,
     selection: Option<SelectionMask>,
+    persist: Option<Persist>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
@@ -135,6 +138,7 @@ impl EngineSession {
             undo_pixels: VecDeque::new(),
             redo_pixels: VecDeque::new(),
             selection: None,
+            persist: None,
             brush: Brush {
                 radius: 4.0,
                 hardness: 1.0,
@@ -142,6 +146,38 @@ impl EngineSession {
                 opacity: 1.0,
                 blend_mode: BlendMode::Normal,
             },
+        }
+    }
+
+    /// Attach a snapshot recorder so committed edits persist to disk.
+    #[must_use]
+    pub fn with_persist(mut self, persist: Persist) -> Self {
+        self.persist = Some(persist);
+        self
+    }
+
+    #[must_use]
+    pub fn persist_error(&self) -> Option<&str> {
+        self.persist.as_ref().and_then(Persist::last_error)
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &str {
+        self.editor.name()
+    }
+
+    /// Record the current project immediately (used after open/new).
+    pub fn record_snapshot(&mut self) {
+        self.commit();
+    }
+
+    /// Record the current project when a snapshot recorder is attached.
+    fn commit(&mut self) {
+        if self.persist.is_some() {
+            let project = self.snapshot_project();
+            if let Some(persist) = self.persist.as_mut() {
+                persist.record(&project);
+            }
         }
     }
 
@@ -217,6 +253,7 @@ impl EngineSession {
             self.undo_pixels.pop_front();
         }
         self.redo_pixels.clear();
+        self.commit();
     }
 
     /// Snapshot pixels and clear redo only after the core edit succeeded.
@@ -226,6 +263,7 @@ impl EngineSession {
             self.undo_pixels.pop_front();
         }
         self.redo_pixels.clear();
+        self.commit();
     }
 
     fn layer_id(&self, id: u64) -> Result<LayerId, String> {
@@ -341,6 +379,9 @@ impl EngineSession {
             self.redo_pixels.push_back(self.pixels.clone());
             self.pixels = previous;
         }
+        if changed {
+            self.commit();
+        }
         HistoryFrame {
             frame: self.frame(),
             changed,
@@ -357,6 +398,9 @@ impl EngineSession {
             }
             self.pixels = next;
         }
+        if changed {
+            self.commit();
+        }
         HistoryFrame {
             frame: self.frame(),
             changed,
@@ -365,6 +409,8 @@ impl EngineSession {
 
     pub fn clear_active_layer(&mut self) -> Frame {
         let before = self.pixels.clone();
+        let had_selection = self.selection.take().is_some();
+        let mut recorded = false;
         if let Some(id) = self.editor.active_layer_id()
             && let Some(surface) = self.pixels.get(id).cloned()
         {
@@ -372,8 +418,11 @@ impl EngineSession {
             surface.clear(Color::TRANSPARENT);
             self.pixels.set(id, surface);
             self.record_stroke(before);
+            recorded = true;
         }
-        self.selection = None;
+        if had_selection && !recorded {
+            self.commit();
+        }
         self.frame()
     }
 
@@ -424,7 +473,9 @@ impl EngineSession {
 
     /// Drop any active selection without changing pixels or history.
     pub fn deselect(&mut self) {
-        self.selection = None;
+        if self.selection.take().is_some() {
+            self.commit();
+        }
     }
 
     /// Select a rectangle in canvas-pixel coordinates (width/height must be positive).
@@ -455,6 +506,7 @@ impl EngineSession {
         } else {
             self.selection = None;
         }
+        self.commit();
         Ok(selected)
     }
 

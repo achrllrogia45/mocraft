@@ -1,6 +1,7 @@
 mod engine;
 mod host;
 mod input;
+mod persist;
 mod settings;
 
 use crate::engine::{
@@ -10,6 +11,7 @@ use crate::engine::{
 
 #[tauri::command]
 fn new_document(
+    app: tauri::AppHandle,
     state: tauri::State<'_, EngineState>,
     width: u32,
     height: u32,
@@ -17,9 +19,14 @@ fn new_document(
 ) -> Result<DocumentInfo, String> {
     let width = validate_dimension(if width == 0 { DEFAULT_WIDTH } else { width })?;
     let height = validate_dimension(if height == 0 { DEFAULT_HEIGHT } else { height })?;
-    let mut session = state.0.lock().map_err(|e| e.to_string())?;
-    *session = engine::EngineSession::new(width, height, &title);
-    Ok(session.info())
+    let data_dir = persist::app_data_dir(&app)?;
+    let mut session = engine::EngineSession::new(width, height, &title);
+    session = persist::attach(&data_dir, session)?;
+    persist::sync_workspace(&data_dir, &session, false)?;
+    session.record_snapshot();
+    let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+    *guard = session;
+    Ok(guard.info())
 }
 
 #[tauri::command]
@@ -141,10 +148,15 @@ fn export_project(state: tauri::State<'_, EngineState>) -> Result<Vec<u8>, Strin
 
 #[tauri::command]
 fn import_project(
+    app: tauri::AppHandle,
     state: tauri::State<'_, EngineState>,
     bytes: Vec<u8>,
 ) -> Result<LoadResult, String> {
-    let (session, result) = engine::EngineSession::import_project(&bytes)?;
+    let (mut session, result) = engine::EngineSession::import_project(&bytes)?;
+    let data_dir = persist::app_data_dir(&app)?;
+    session = persist::attach(&data_dir, session)?;
+    persist::sync_workspace(&data_dir, &session, true)?;
+    session.record_snapshot();
     *state.0.lock().map_err(|e| e.to_string())? = session;
     Ok(result)
 }
@@ -194,6 +206,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
             settings::set_settings,
+            persist::recover_session,
+            persist::autosave_now,
             host::pick_open_path,
             host::pick_save_path,
             host::read_file_bytes,

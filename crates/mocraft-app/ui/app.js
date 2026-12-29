@@ -39,6 +39,7 @@ const invoke = (() => {
 let engineReady = false; // true only after new_document succeeds
 let loadingSettings = false;
 let enginePending = 0;
+let autosavePending = false;
 let engineQueue = Promise.resolve();
 const samples = [];
 
@@ -95,6 +96,15 @@ function announce(message) {
   el("doc-state").textContent = message;
 }
 
+function showRecovery(message, recovered) {
+  const badge = el("recovery-badge");
+  const notice = el("recovery-notice");
+  badge.hidden = !recovered;
+  notice.hidden = !message;
+  notice.textContent = message || "";
+  notice.title = message || "";
+}
+
 const layersList = el("layers-list");
 const layersNote = el("layers-note");
 const layerOpacity = el("layer-opacity");
@@ -126,6 +136,7 @@ function layerCommand(command, args) {
     renderLayers(result.layers);
     layerHistory.length = 0;
     layerHistory.push(true);
+    autosavePending = true;
     syncHistoryButtons();
     announce(command.replace(/_/g, " ") + " done");
     return result;
@@ -401,6 +412,7 @@ function strokePayload() {
 function engineStroke(payload) {
   return call("apply_stroke", payload).then((result) => {
     paintFrame(result);
+    autosavePending = true;
     announce(payload.brush.blend === "erase" ? "Erased with engine" : "Drawn with engine");
   });
 }
@@ -516,6 +528,7 @@ canvas.addEventListener("pointerup", (event) => {
   }
   call("select_rect", { x: rect.x, y: rect.y, width: rect.width, height: rect.height })
     .then((selected) => {
+      autosavePending = true;
       if (selected) { setSelection(rect); announce("Selection ready — press Delete to clear"); }
       else { setSelection(null); announce("Selection is outside the canvas"); }
     })
@@ -567,6 +580,7 @@ function historyResult(result, verb) {
   if (result.changed) {
     if (verb === "undo") { redoStack.push(null); layerHistory.length = 0; }
     else { undoStack.push(null); layerHistory.length = 0; }
+    autosavePending = true;
   }
   syncHistoryButtons();
   announce(verb === "undo" ? "Undone" : "Redone");
@@ -601,6 +615,7 @@ function clear() {
   if (engineReady) {
     call("clear_active_layer", {}).then((result) => {
       paintFrame(result);
+      autosavePending = true;
       pushCheckpoint();
       hint.classList.remove("is-hidden");
       state.dirty = false;
@@ -626,6 +641,7 @@ function clearSelection() {
   if (!invoke) { announce("Selection unavailable in local mode"); return; }
   call("clear_selection", {}).then((result) => {
     paintFrame(result);
+    autosavePending = true;
     pushCheckpoint();
     setSelection(null);
     announce("Selection cleared");
@@ -689,6 +705,7 @@ function openProject() {
     hint.classList.add("is-hidden");
     state.dirty = true;
     engineReady = true;
+    autosavePending = true;
     syncHistoryButtons();
     setSelection(null);
     refreshLayers();
@@ -815,19 +832,68 @@ refreshInputCapabilities();
 if (invoke) loadingSettings = true;
 setColor(state.color, true);
 
+function onDocumentReady(doc, title) {
+  engineReady = true;
+  autosavePending = true;
+  if (Number.isFinite(doc.width) && Number.isFinite(doc.height)) {
+    el("doc-size").textContent = doc.width + " × " + doc.height;
+  }
+  announce("Engine ready: " + title);
+  refreshLayers();
+}
+
+function applyRecovered(recovery) {
+  const result = recovery.result;
+  const frame = result.frame || result;
+  paintFrame(frame);
+  el("doc-size").textContent = frame.width + " × " + frame.height;
+  if (result.title) el("doc-title").value = result.title;
+  engineReady = true;
+  state.dirty = true;
+  autosavePending = true;
+  hint.classList.add("is-hidden");
+  syncHistoryButtons();
+  showRecovery(recovery.notice || "Recovered", true);
+  announce("Recovered " + (result.title || "document"));
+  refreshLayers();
+}
+
+function startEngine() {
+  const fallbackTitle = el("doc-title").value.trim() || "Untitled painting";
+  const startFresh = (title) => call("new_document", { width: W, height: H, title })
+    .then((doc) => onDocumentReady(doc, title));
+  call("recover_session", {})
+    .then((recovery) => {
+      if (recovery && recovery.recovered && recovery.result) {
+        applyRecovered(recovery);
+        return null;
+      }
+      if (recovery && recovery.notice) showRecovery(recovery.notice, false);
+      const workspace = recovery && recovery.workspace;
+      if (workspace && workspace.title && !el("doc-title").value.trim()) {
+        el("doc-title").value = workspace.title;
+      }
+      return startFresh(el("doc-title").value.trim() || fallbackTitle);
+    })
+    .catch(() => startFresh(fallbackTitle))
+    .catch((error) => announce("Engine unavailable, using local drawing: " + (error.message || error)));
+}
+
 if (invoke) {
   call("get_settings", {}).then(applySettings).catch(() => {}).then(() => { loadingSettings = false; });
-  const title = el("doc-title").value.trim() || "Untitled painting";
-  call("new_document", { width: W, height: H, title })
-    .then((doc) => {
-      engineReady = true;
-      if (Number.isFinite(doc.width) && Number.isFinite(doc.height)) {
-        el("doc-size").textContent = doc.width + " × " + doc.height;
-      }
-      announce("Engine ready: " + title);
-      refreshLayers();
-    })
-    .catch((error) => announce("Engine unavailable, using local drawing: " + (error.message || error)));
+  startEngine();
+  setInterval(() => {
+    if (!engineReady || enginePending > 0 || state.drawing || !autosavePending) return;
+    autosavePending = false;
+    call("autosave_now", {})
+      .then((warning) => {
+        if (warning) showRecovery("Snapshot warning: " + warning, false);
+      })
+      .catch((error) => {
+        autosavePending = true;
+        showRecovery("Autosave failed: " + (error.message || error), false);
+      });
+  }, 15000);
 } else {
   disableLayers("Layers require the app");
   announce("Local drawing mode");

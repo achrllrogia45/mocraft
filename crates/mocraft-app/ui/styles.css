@@ -123,6 +123,28 @@ body {
 .doc-status { color: #d3a151; }
 .meta-dot { opacity: 0.6; }
 
+.recovery-badge {
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+
+.recovery-notice {
+  min-width: 0;
+  max-width: 34ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #d3a151;
+}
+
+.recovery-badge[hidden], .recovery-notice[hidden] { display: none; }
+
 /* Toolbar */
 .toolbar {
   display: flex;
