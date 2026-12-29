@@ -11,6 +11,7 @@ mocraft-raster = { path = "../mocraft-raster" }
 png = "0.18"
 jpeg-encoder = "0.7"
 zune-jpeg = "0.5"
+moxcms = "0.9"
 
 [lints]
 workspace = true

@@ -1,5 +1,6 @@
 //! Clean-room image codecs, PSD import, and chunked container primitives.
 
+pub mod color;
 pub mod container;
 pub mod jpeg_image;
 pub mod png_image;
@@ -22,6 +23,10 @@ pub enum IoError {
     BadHeader,
     /// A chunk checksum did not match its payload.
     BadChecksum,
+    /// An ICC profile could not be parsed or used for a transform.
+    InvalidProfile(String),
+    /// A profile file could not be read.
+    Io(String),
 }
 
 impl fmt::Display for IoError {
@@ -33,6 +38,8 @@ impl fmt::Display for IoError {
             Self::Truncated => f.write_str("truncated input"),
             Self::BadHeader => f.write_str("invalid file header"),
             Self::BadChecksum => f.write_str("checksum mismatch"),
+            Self::InvalidProfile(msg) => write!(f, "invalid ICC profile: {msg}"),
+            Self::Io(msg) => write!(f, "I/O error: {msg}"),
         }
     }
 }

@@ -10,7 +10,7 @@ pub mod geometry;
 pub mod history;
 pub mod scratch;
 
-pub use color::Color;
+pub use color::{Color, ColorTransform, PassThroughTransform, RenderingIntent, TransformError};
 pub use document::{BlendMode, CoreError, Document, Layer, LayerId};
 pub use geometry::{Point, Rect, Size};
 pub use history::{Editor, HISTORY_CAPACITY};
