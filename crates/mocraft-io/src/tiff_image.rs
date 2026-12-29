@@ -663,7 +663,7 @@ mod tests {
     #[test]
     fn packbits_rejects_unbounded_expansion() {
         assert!(decode_packbits(&[0], 0).is_err());
-        assert!(decode_packbits(&[0xff, 7], 2).is_err());
+        assert!(decode_packbits(&[0x81, 7], 2).is_err());
         assert!(decode_packbits(&[0], 2).is_err());
     }
 
