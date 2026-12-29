@@ -213,7 +213,7 @@ fn blend_key(mode: BlendMode) -> &'static [u8; 4] {
 fn write_planes(out: &mut Vec<u8>, surface: &Surface) {
     let rgba = surface.to_rgba();
     for channel in 0..4 {
-        out.extend(rgba.chunks_exact(4).map(|pixel| pixel[channel]));
+        out.extend(rgba.as_chunks::<4>().0.iter().map(|pixel| pixel[channel]));
     }
 }
 
@@ -335,7 +335,7 @@ mod tests {
         let mut tail = vec![0u8, 0];
         let rgba = composite.to_rgba();
         for channel in 0..4 {
-            tail.extend(rgba.chunks_exact(4).map(|pixel| pixel[channel]));
+            tail.extend(rgba.as_chunks::<4>().0.iter().map(|pixel| pixel[channel]));
         }
         assert!(bytes.ends_with(&tail), "merged composite must be present");
     }
