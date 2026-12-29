@@ -1,5 +1,6 @@
 //! Clean-room image codecs, PSD import, and chunked container primitives.
 
+pub mod abr;
 pub mod color;
 pub mod container;
 pub mod jpeg_image;
