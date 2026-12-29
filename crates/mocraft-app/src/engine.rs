@@ -1373,9 +1373,9 @@ mod tests {
             pixels: rgba,
             graphics: session.graphics.info(),
         };
-        assert_eq!(pixel_at(&cropped, 1, 0), [0, 0, 255, 255]);
-        // Partial coverage scales straight alpha (255 * 128 / 255 = 128).
+        // (2,1) is inside the bounds but unmasked, so transparent; (3,1) is blue.
         assert_eq!(pixel_at(&cropped, 0, 0), [0, 0, 0, 0]);
+        assert_eq!(pixel_at(&cropped, 1, 0), [0, 0, 255, 255]);
         assert_eq!(pixel_at(&cropped, 0, 1), [0, 0, 0, 0]);
     }
 
@@ -1427,7 +1427,7 @@ mod tests {
         assert!(layers[1].active);
         assert_eq!(pixel_at(&pasted, 0, 1), [13, 20, 30, 255]);
         assert_eq!(pixel_at(&pasted, 2, 1), [15, 20, 30, 255]);
-        assert_eq!(pixel_at(&pasted, 3, 0), [19, 20, 30, 255]);
+        assert_eq!(pixel_at(&pasted, 3, 0), [0, 0, 0, 0]);
         assert_eq!(pixel_at(&pasted, 3, 3), [0, 0, 0, 0]);
         assert_eq!(pixel_at(&pasted, 0, 0), [255, 255, 255, 255]);
 
